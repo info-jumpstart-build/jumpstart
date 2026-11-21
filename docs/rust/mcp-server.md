@@ -11,11 +11,13 @@ nav_order: 4
 
 ## Tool surface
 
-One tool per domain object per CRUD verb, generated from `Model.Objects` exactly the way `object_exec.generated.rs` generates one dispatch arm per object:
+One tool per domain object per CRUD verb, generated from `Model.McpObjects` the way `object_exec.generated.rs` generates one dispatch arm per object. Tool names use the snake_case table name (`list_opportunity_stage`), not the domain variable (`opportunitystage`).
+
+`Model.McpObjects` is the app's own objects only: the built-in `core.*` system tables (principals, role membership, scripts, SQL, schedules, server nodes, ...) are left out by default. They would multiply the tool list roughly fivefold, and write access to them would let a client acting as an Administrator grant roles or create scripts the ScriptAgent then runs. Pass `--mcp-core` to the generator (or set `"mcpcore": true` in `~/.jumpstart.json`) to include them.
 
 | Tool | Logic-layer call | Args |
 |------|-------------------|------|
-| `list_<obj>` | `object_exec(obj, "select", ..)` | none |
+| `list_<obj>` | `object_exec(obj, "select", ..)` | `{ limit?, offset? }` — returns `{ total, offset, limit, rows }`; default 50, max 500. Paging is applied to the select result in the MCP layer, so it bounds the response, not the DB read. |
 | `get_<obj>` | `object_exec(obj, "get", ..)` | `{ id }` |
 | `create_<obj>` | `object_exec(obj, "put", ..)` | `{ <user columns, minus id> }` |
 | `update_<obj>` | `object_exec(obj, "update", ..)` | `{ id, <user columns, minus id> }` |
@@ -30,7 +32,7 @@ Tool argument structs and their JSON schemas are generated Rust types (`rmcp`'s 
 Chosen at startup with `--transport stdio|http` (two argv tokens) or the `JUMPSTART_MCP_TRANSPORT` env var; defaults to `stdio`.
 
 - **stdio** — the way an MCP client normally launches this binary directly. There is no per-call identity (no bearer token travels with a stdio call), so the whole process runs as one configured **trusted local principal** for its entire session: `servers.mcp.principal` in `~/.<namespace>.json` (parallel to the existing `servers.<service>.port`). Every tool call still goes through the *checked* `object_exec` path (never `exec_unchecked`), so RBAC for that configured principal still applies — this is a fixed identity, not a bypass. If `servers.mcp.principal` is unset, stdio calls run with no principal at all, and RBAC denies them exactly as it would an anonymous REST call.
-- **http** — served as a streamable-HTTP/SSE route (`axum`, nested at `/mcp`) on the first free port in `5300`–`5400` (or `servers.mcp.port`). Each call is authenticated the same way the API server authenticates REST calls: an Auth0 RS256 bearer token on this service's own `"mcp"` audience (see [Auth0 setup](../auth0-setup.md)), falling back to an `X-User` header when Auth0 is unconfigured. `rmcp` injects the inbound `http::request::Parts` into the tool call's `RequestContext::extensions`, which is how the per-call identity reaches `call_tool` without every generated tool method needing its own HTTP-aware parameter — see `resolve_principal` in `main.generated.rs`.
+- **http** — served as a streamable-HTTP/SSE route (`axum`, nested at `/mcp`) on the first free port in `5300`–`5400` (or `servers.mcp.port`). Because the `X-User` fallback trusts whatever the client sends, an instance with no Auth0 `"mcp"` audience configured (or a `--noauth` build) listens on `127.0.0.1` only; with Auth0 configured it listens on `0.0.0.0`. `servers.mcp.host` overrides either default. Each call is authenticated the same way the API server authenticates REST calls: an Auth0 RS256 bearer token on this service's own `"mcp"` audience (see [Auth0 setup](../auth0-setup.md)), falling back to an `X-User` header when Auth0 is unconfigured. `rmcp` injects the inbound `http::request::Parts` into the tool call's `RequestContext::extensions`, which is how the per-call identity reaches `call_tool` without every generated tool method needing its own HTTP-aware parameter — see `resolve_principal` in `main.generated.rs`.
 
 Only the http transport self-registers a `core.server_node` row (`ServerNodeType::McpServer`); a stdio instance is an ephemeral, client-launched process with no listening address worth advertising.
 

@@ -37,6 +37,17 @@
     // below sidesteps it the same way.
     string toolResult = "Result<Json<Value>, McpError>";
 
+    // Tool names use the table name (snake_case, e.g. "opportunity_stage"),
+    // not DomainVar ("opportunitystage"), so they read naturally and match the
+    // FK hints below. Rust fn names and the object_exec key stay DomainVar.
+    System.Func<dynamic, string> toolName = o => ((string)o.TableName).ToLowerInvariant();
+
+    // Arg doc comment (becomes the JSON-schema description the LLM sees):
+    // for an FK column, point at the list tool that yields valid ids.
+    System.Func<dynamic, string> argDoc = a => string.IsNullOrEmpty((string)a.FkTable)
+        ? (string)a.Label
+        : $"{a.Label} -- id of the referenced {((string)a.FkTable).ToLowerInvariant()} row (see list_{((string)a.FkTable).ToLowerInvariant()})";
+
     System.Func<string, string, string> toDomainExpr = (dnt, expr) => dnt switch
     {
         "decimal" => $"<rust_decimal::Decimal as std::str::FromStr>::from_str(&{expr}).map_err(|e| McpError::invalid_params(format!(\"invalid decimal: {{}}\", e), None))?",
@@ -55,7 +66,7 @@
 // generator emits the structs and methods explicitly rather than building
 // schemas by hand at runtime):
 //
-//   list_<obj>   -- object_exec(obj, "select", ..)       no args
+//   list_<obj>   -- object_exec(obj, "select", ..)       { limit?, offset? }
 //   get_<obj>    -- object_exec(obj, "get", ..)          { id }
 //   create_<obj> -- object_exec(obj, "put", ..)          { <user columns, minus id> }
 //   update_<obj> -- object_exec(obj, "update", ..)       { id, <user columns, minus id> }
@@ -64,6 +75,11 @@
 // Every tool call runs through the same authorized entry point the REST API
 // uses (`object_exec` -> `<Obj>Logic::exec` -> `LogicExec::call`), so RBAC and
 // audit behave identically regardless of which server a caller used.
+//
+// Only the app's own objects get tools by default; the built-in core.* system
+// tables (principals, role membership, scripts, schedules, ...) are left out
+// unless the generator ran with --mcp-core (see MetaModel.McpIncludeCore).
+// This build: @(Model.McpIncludeCore ? "core tables INCLUDED" : "core tables excluded").
 //
 // Transports (chosen at startup with `--transport stdio|http`, default
 // `stdio`; also readable from the JUMPSTART_MCP_TRANSPORT env var):
@@ -76,7 +92,10 @@
 //            authenticated the same way the API server authenticates REST
 //            calls: an Auth0 RS256 bearer token on this service's own "mcp"
 //            audience (see common::auth0, docs/auth0-setup.md), falling back
-//            to an X-User header when Auth0 is unconfigured. rmcp injects the
+//            to an X-User header when Auth0 is unconfigured. Because that
+//            header is trusted blindly, an unauthenticated instance binds
+//            127.0.0.1 only (see `bind_host`); with Auth0 configured it binds
+//            0.0.0.0. `servers.mcp.host` in ~/.@(Model.Name).json overrides. rmcp injects the
 //            inbound http::request::Parts into the tool-call RequestContext's
 //            extensions (see `resolve_principal` below), which is how a
 //            per-call identity reaches the generated tool bodies without
@@ -113,7 +132,7 @@ use domain::server_node_core::{ServerNodeStatus, ServerNodeType};
 use logic::{object_exec, LogicContext, LogicError, OpRoleMemberLogic, ServerNodeLogic};
 use rmcp::{
     handler::server::{router::tool::ToolRouter, tool::{Extension, ToolCallContext}, wrapper::Parameters},
-    model::{CallToolRequestParams, CallToolResponse, ServerCapabilities, ServerConfig as McpServerConfig},
+    model::{CallToolRequestParams, CallToolResponse, Implementation, ServerCapabilities, ServerConfig as McpServerConfig},
     service::{RequestContext, RoleServer},
     tool, tool_handler, tool_router, ErrorData as McpError, Json, ServerHandler, ServiceExt,
 };
@@ -190,36 +209,64 @@ impl McpServer {
     }
 }
 
+/// Arguments for every list_<obj> tool.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct ListArgs {
+    /// Maximum rows to return (default @(50), max @(500)).
+    pub limit: Option<u32>,
+    /// Number of rows to skip before returning results (default 0).
+    pub offset: Option<u32>,
+}
+
+const DEFAULT_LIST_LIMIT: usize = 50;
+const MAX_LIST_LIMIT: usize = 500;
+
+/// Page a `select` result so a large table can't flood the client's context.
+/// Returns `{ total, offset, limit, rows }`; the caller pages with `offset`.
+/// Paging is applied here, after the logic-layer select (which has no
+/// limit/offset of its own yet), so it bounds the response, not the DB read.
+fn page_rows(all: Value, limit: Option<u32>, offset: Option<u32>) -> Value {
+    let rows = match all {
+        Value::Array(rows) => rows,
+        other => return other,
+    };
+    let total = rows.len();
+    let limit = limit.map(|l| l as usize).unwrap_or(DEFAULT_LIST_LIMIT).clamp(1, MAX_LIST_LIMIT);
+    let offset = offset.map(|o| o as usize).unwrap_or(0).min(total);
+    let page: Vec<Value> = rows.into_iter().skip(offset).take(limit).collect();
+    serde_json::json!({ "total": total, "offset": offset, "limit": limit, "rows": page })
+}
+
 // ── Per-object tool argument structs + CRUD tool methods ────────────────────
-@foreach (var obj in Model.Objects)
+@foreach (var obj in Model.McpObjects)
 {
     string label = string.IsNullOrEmpty(obj.Label) ? obj.DomainObj : obj.Label;
     var userAttrs = new List<dynamic>();
     foreach (var a in obj.UserAttributes) { if (a.Name != "id") userAttrs.Add(a); }
 
     <text>
-/// Arguments for get_@(obj.DomainVar) / delete_@(obj.DomainVar).
+/// Arguments for get_@(toolName(obj)) / delete_@(toolName(obj)).
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct @(obj.DomainObj)GetArgs {
     /// Primary key of the @(label) row.
     pub id: i64,
 }
 
-/// Arguments for create_@(obj.DomainVar).
+/// Arguments for create_@(toolName(obj)).
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct @(obj.DomainObj)CreateArgs {
 </text>
     foreach (var attr in userAttrs)
     {
         <text>
-    /// @attr.Label
+    /// @argDoc(attr)
     pub @(attr.Name): @argType(attr.DotNetType),
 </text>
     }
     <text>
 }
 
-/// Arguments for update_@(obj.DomainVar): the row id plus every user column
+/// Arguments for update_@(toolName(obj)): the row id plus every user column
 /// (a full replace, mirroring the REST API's PUT /api/@(obj.DomainVar)/{id}).
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct @(obj.DomainObj)UpdateArgs {
@@ -229,7 +276,7 @@ pub struct @(obj.DomainObj)UpdateArgs {
     foreach (var attr in userAttrs)
     {
         <text>
-    /// @attr.Label
+    /// @argDoc(attr)
     pub @(attr.Name): @argType(attr.DotNetType),
 </text>
     }
@@ -240,28 +287,30 @@ pub struct @(obj.DomainObj)UpdateArgs {
 
 #[tool_router(router = tool_router)]
 impl McpServer {
-@foreach (var obj in Model.Objects)
+@foreach (var obj in Model.McpObjects)
 {
     string label = string.IsNullOrEmpty(obj.Label) ? obj.DomainObj : obj.Label;
     var userAttrs = new List<dynamic>();
     foreach (var a in obj.UserAttributes) { if (a.Name != "id") userAttrs.Add(a); }
 
     <text>
-    #[tool(name = "list_@(obj.DomainVar)", description = "List all @(label) rows.")]
+    #[tool(name = "list_@(toolName(obj))", description = "List @(label) rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.")]
     async fn list_@(obj.DomainVar)(
         &self,
+        params: Parameters<ListArgs>,
         Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
     ) -> @toolResult {
-        run_on_db_thread(principal, || {
+        let ListArgs { limit, offset } = params.0;
+        run_on_db_thread(principal, move || {
             let mut ctx = LogicContext::new();
             object_exec("@(obj.DomainVar)", "select", &mut ctx)
-                .map(Json)
+                .map(|all| Json(page_rows(all, limit, offset)))
                 .map_err(to_mcp_error)
         })
         .await
     }
 
-    #[tool(name = "get_@(obj.DomainVar)", description = "Fetch one @(label) row by id.")]
+    #[tool(name = "get_@(toolName(obj))", description = "Fetch one @(label) row by id.")]
     async fn get_@(obj.DomainVar)(
         &self,
         params: Parameters<@(obj.DomainObj)GetArgs>,
@@ -277,7 +326,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "create_@(obj.DomainVar)", description = "Create a new @(label) row.")]
+    #[tool(name = "create_@(toolName(obj))", description = "Create a new @(label) row.")]
     async fn create_@(obj.DomainVar)(
         &self,
         params: Parameters<@(obj.DomainObj)CreateArgs>,
@@ -302,7 +351,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "update_@(obj.DomainVar)", description = "Update an existing @(label) row (full replace).")]
+    #[tool(name = "update_@(toolName(obj))", description = "Update an existing @(label) row (full replace).")]
     async fn update_@(obj.DomainVar)(
         &self,
         params: Parameters<@(obj.DomainObj)UpdateArgs>,
@@ -329,7 +378,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "delete_@(obj.DomainVar)", description = "Delete a @(label) row.")]
+    #[tool(name = "delete_@(toolName(obj))", description = "Delete a @(label) row.")]
     async fn delete_@(obj.DomainVar)(
         &self,
         params: Parameters<@(obj.DomainObj)GetArgs>,
@@ -411,6 +460,16 @@ fn resolve_principal(context: &RequestContext<RoleServer>) -> Result<Option<Stri
 impl ServerHandler for McpServer {
     fn get_info(&self) -> McpServerConfig {
         McpServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(
+                Implementation::new("@(Model.Name)", env!("CARGO_PKG_VERSION"))
+                    .with_title("@(Model.Name) MCP server"),
+            )
+            .with_instructions(
+                "Tools for the @(Model.Name) application's data. Each object has list_/get_/create_/update_/delete_ \
+                 tools; foreign-key arguments take the id of a row from the referenced object's list_ tool. \
+                 list_ results are paged ({ total, offset, limit, rows }). update_ is a full replace: get_ the \
+                 row first and send back every field.",
+            )
     }
 
     /// Overrides the #[tool_handler]-generated `call_tool` (which would skip
@@ -478,7 +537,8 @@ async fn run_http() -> Result<(), Box<dyn std::error::Error>> {
     };
     use std::sync::Arc;
 
-    let port = match resolve_port("mcp", START_PORT, END_PORT) {
+    let host = bind_host();
+    let port = match resolve_port(&host, "mcp", START_PORT, END_PORT) {
         Some(p) => p,
         None => {
             Logger::error(format!("No available port in range {}-{}", START_PORT, END_PORT));
@@ -486,7 +546,8 @@ async fn run_http() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    std::thread::spawn(move || register_mcp_server(port));
+    let reg_host = host.clone();
+    std::thread::spawn(move || register_mcp_server(&reg_host, port));
 
     let service = StreamableHttpService::new(
         || Ok(McpServer::new()),
@@ -494,7 +555,7 @@ async fn run_http() -> Result<(), Box<dyn std::error::Error>> {
         StreamableHttpServerConfig::default(),
     );
     let router = axum::Router::new().nest_service("/mcp", service);
-    let addr = format!("0.0.0.0:{}", port);
+    let addr = format!("{}:{}", host, port);
     println!("MCP server listening on http://{}/mcp", addr);
     Logger::info(format!("MCP server (streamable-http) listening on http://{}/mcp", addr));
 
@@ -503,16 +564,41 @@ async fn run_http() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn find_port(start: u16, end: u16) -> Option<u16> {
-    (start..=end).find(|&p| std::net::TcpListener::bind(("0.0.0.0", p)).is_ok())
+/// Address to listen on. With no "mcp" Auth0 audience configured (or a
+/// --noauth build), every call's identity comes from a client-supplied
+/// X-User header, so the server only listens on loopback -- otherwise anyone
+/// who can reach the port could claim to be any user. `servers.mcp.host` in
+/// ~/.@(Model.Name).json overrides either default (e.g. "0.0.0.0" for a
+/// trusted network, at your own risk).
+fn bind_host() -> String {
+    if let Some(h) = Config::server_host("mcp") {
+        return h;
+    }
+    let authenticated = !matches!(
+        auth0::authenticate_inbound("mcp", None),
+        auth0::AuthOutcome::Unconfigured
+    );
+    if authenticated {
+        "0.0.0.0".to_string()
+    } else {
+        Logger::warning(
+            "MCP: no Auth0 \"mcp\" audience configured -- trusting X-User headers, so listening on 127.0.0.1 only"
+                .to_string(),
+        );
+        "127.0.0.1".to_string()
+    }
+}
+
+fn find_port(host: &str, start: u16, end: u16) -> Option<u16> {
+    (start..=end).find(|&p| std::net::TcpListener::bind((host, p)).is_ok())
 }
 
 /// Same fixed-port-with-fallback resolution as the API/Scheduler/ScriptAgent
 /// servers -- see their main.generated.rs.cshtml for the full rationale.
-fn resolve_port(service: &str, default_start: u16, default_end: u16) -> Option<u16> {
+fn resolve_port(host: &str, service: &str, default_start: u16, default_end: u16) -> Option<u16> {
     match Config::server_port(service) {
         Some(configured) => {
-            if std::net::TcpListener::bind(("0.0.0.0", configured)).is_ok() {
+            if std::net::TcpListener::bind((host, configured)).is_ok() {
                 Some(configured)
             } else {
                 Logger::warning(format!(
@@ -521,11 +607,11 @@ fn resolve_port(service: &str, default_start: u16, default_end: u16) -> Option<u
                     service, configured, service
                 ));
                 let scan_width = default_end.saturating_sub(default_start);
-                find_port(configured, configured.saturating_add(scan_width))
-                    .or_else(|| find_port(default_start, default_end))
+                find_port(host, configured, configured.saturating_add(scan_width))
+                    .or_else(|| find_port(host, default_start, default_end))
             }
         }
-        None => find_port(default_start, default_end),
+        None => find_port(host, default_start, default_end),
     }
 }
 
@@ -550,12 +636,17 @@ fn init_logging() {
 /// other nodes. Uses the unchecked logic path for the same reason the API
 /// server's self-registration does: there is no request principal yet at
 /// startup, since the server is acting on its own behalf.
-fn register_mcp_server(port: u16) {
+fn register_mcp_server(host: &str, port: u16) {
     Util::populate_session_info();
 
     let computer_name = SessionInfo::get_value("ComputerName", Some("unknown")).unwrap_or_default();
-    let ip_address = "0.0.0.0".to_string();
-    let url = format!("http://{}:{}/mcp", computer_name, port);
+    let ip_address = host.to_string();
+    // A loopback-only instance is reachable only as localhost.
+    let url = if host == "127.0.0.1" {
+        format!("http://localhost:{}/mcp", port)
+    } else {
+        format!("http://{}:{}/mcp", computer_name, port)
+    };
     let username = SessionInfo::get_value("UserName", Some("")).unwrap_or_default();
     let user_domain = SessionInfo::get_value("UserDomain", Some("")).unwrap_or_default();
     let os_name = SessionInfo::get_value("OSName", Some("")).unwrap_or_default();

@@ -16,7 +16,7 @@
     "api": { "port": "5200" },
     "scheduler": { "port": "5000" },
     "scriptagent": { "port": "5100" },
-    "mcp": { "port": "5300", "principal": "mcp-service@my-app" }
+    "mcp": { "port": "5300", "principal": "mcp-service@my-app", "host": "" }
   },
   "auth0": {
     "domain": "your-tenant.us.auth0.com",

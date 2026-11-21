@@ -29,6 +29,11 @@ namespace jumpstart
 
         /// <summary>When true, suppresses authentication code generation (equivalent to the --noauth CLI flag).</summary>
         public bool noauth { get; set; } = false;
+
+        /// <summary>When true, the Rust MCP server also exposes CRUD tools for the
+        /// built-in core.* system tables (principals, roles, scripts, schedules, ...).
+        /// Off by default -- see MetaModel.McpIncludeCore.</summary>
+        public bool mcpcore { get; set; } = false;
     }
 }
 

@@ -1,10 +1,29 @@
+// Custom list page for TestPlan, mirroring the ListWorkflowCore convention
+// (gen/web/src/pages/ListWorkflowCore.tsx): a right-click context menu adds a
+// custom action alongside the standard Edit/Add affordances every DataTable
+// page gets. Here the action is "Generate" -- it calls the custom API route
+// usr/server/api/user_api.rs wires up (POST /api/testplan/generate/{id}),
+// which in turn calls TestPlanLogic::generate (usr/shared/logic/TestPlanLogic.user.rs):
+// creates a new TestRun for the plan and one Unexecuted TestResult per active
+// TestCase.
+//
+// Hand-written (usr/web), not generated: this file replaces the generated
+// gen/web/src/pages/ListTestPlan.tsx (same name -- no "Core" suffix needed;
+// that convention exists only for pages, like ListWorkflowCore, that must
+// coexist alongside the generated per-object page of the same domain object
+// under a different name). This one fully supersedes the generated version:
+// it's copied over the generated project into bin/web at build time (see
+// gen/web/makefile's `cp -r -f ../../usr/web/. $(TARGETDIR)` step), so both
+// the default "/testplan" route and the custom "/usr/testplan" route (added
+// in usr/web/src/App.tsx, matching test_plan's URI column) end up serving
+// this component.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { useApiClient, openNotificationStream, type ApiClient } from "../api/apiClient";
-import DataTable, { type DataTableColumn } from "../components/DataTable";
+import { useApiClient, type ApiClient } from "../api/apiClient";
+import DataTableContextMenu, { type DataTableContextMenuColumn, type ContextMenuItem } from "../components/DataTableContextMenu";
 
-// Row shape returned by GET /api/testplan and /api/testplan/view/{id}
-// -- matches the TestPlanView class generated for the dotnet/rust servers.
+// Row shape returned by GET /api/testplan and /api/testplan/view/{id} --
+// matches the TestPlanView class generated for the dotnet/rust servers.
 export interface TestPlanView {
   id: number;
   name: string;
@@ -18,7 +37,7 @@ export interface TestPlanView {
 
 const DOMAIN_OBJECT_NAME = "TestPlan";
 
-const columns: DataTableColumn[] = [
+const columns: DataTableContextMenuColumn[] = [
   { key: "id", label: "Test Plan ID" },
   { key: "name", label: "Name" },
   { key: "description", label: "Description" },
@@ -30,9 +49,7 @@ const columns: DataTableColumn[] = [
 
 // Matches the server's PropertyUpdateMessage (see
 // server/dotnet/api/EventAggregator.core.cs.cshtml and
-// shared/rust/logic/notification.core.rs.cshtml) -- PascalCase field names
-// and all, since it is serialized once and shared verbatim by every client,
-// Blazor included.
+// shared/rust/logic/notification.core.rs.cshtml).
 interface PropertyUpdateMessage {
   DomainObjectName: string;
   InstanceId: number;
@@ -40,7 +57,7 @@ interface PropertyUpdateMessage {
   Timestamp: string;
 }
 
-async function fetchList(api: ApiClient): Promise<TestPlanView[]> {
+async function fetchTestPlanList(api: ApiClient): Promise<TestPlanView[]> {
   return api.get<TestPlanView[]>("/api/testplan");
 }
 
@@ -49,24 +66,16 @@ export default function ListTestPlan() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [list, setList] = useState<TestPlanView[] | null>(null);
-  // Typed via the initial value's "as" cast (rather than useRef<EventSource
-  // | null>(...)) -- a bare `Identifier<...>` outside a `<text>`-wrapped code
-  // region can make RazorLight's markup parser mistake it for an HTML/JSX
-  // tag opening.
+  const [list, setList] = useState(null as TestPlanView[] | null);
   const sseRef = useRef(null as EventSource | null);
-
-  // Mirrors the current `list` state so the SSE handler below (registered
-  // once per `api` change, not per render) always sees the latest data
-  // instead of the value captured when the effect first ran.
-  const listRef = useRef<TestPlanView[] | null>(null);
+  const listRef = useRef(null as TestPlanView[] | null);
   useEffect(() => {
     listRef.current = list;
   }, [list]);
 
   const reloadList = useCallback(async () => {
     try {
-      setList(await fetchList(api));
+      setList(await fetchTestPlanList(api));
     } catch (err) {
       console.error("ListTestPlan: error reloading list", err);
     }
@@ -75,7 +84,7 @@ export default function ListTestPlan() {
   useEffect(() => {
     let cancelled = false;
 
-    fetchList(api)
+    fetchTestPlanList(api)
       .then((data) => {
         if (!cancelled) setList(data);
       })
@@ -86,60 +95,60 @@ export default function ListTestPlan() {
     };
   }, [api]);
 
-  // Real-time updates arrive over Server-Sent Events -- the same
-  // GET /api/Notification/stream the Blazor client's notifications.js
-  // interop connects to. The browser's native EventSource needs no interop
-  // layer here and reconnects on its own; we just clean up on unmount.
-  // Opening it is async (openNotificationStream first mints a stream ticket
-  // over a normal, authenticated POST, since EventSource can't send an
-  // Authorization header itself), so this guards against the effect's
-  // cleanup running before that mint call resolves.
+  // Real-time updates, same SSE stream every other list page uses.
   useEffect(() => {
-    let cancelled = false;
+    const source = new EventSource(`${api.baseUrl}/api/Notification/stream`);
+    sseRef.current = source;
 
-    openNotificationStream(api)
-      .then((source) => {
-        if (cancelled) {
-          source.close();
-          return;
+    source.addEventListener("PropertyUpdated", async (event: MessageEvent) => {
+      try {
+        const message: PropertyUpdateMessage = JSON.parse(event.data);
+        if (message.DomainObjectName !== DOMAIN_OBJECT_NAME) return;
+
+        const index = (listRef.current ?? []).findIndex((item) => item.id === message.InstanceId);
+        if (index >= 0) {
+          const updated = await api.get<TestPlanView>(`/api/testplan/view/${message.InstanceId}`);
+          setList((current) => {
+            if (!current) return current;
+            const next = [...current];
+            const i = next.findIndex((item) => item.id === message.InstanceId);
+            if (i >= 0) next[i] = updated;
+            return next;
+          });
+        } else {
+          await reloadList();
         }
-        sseRef.current = source;
-
-        // MessageEvent's generic parameter defaults to `any` when omitted, so
-        // this stays a bare `MessageEvent` rather than `MessageEvent<string>`
-        // (same reasoning as the sseRef declaration above).
-        source.addEventListener("PropertyUpdated", async (event: MessageEvent) => {
-          try {
-            const message: PropertyUpdateMessage = JSON.parse(event.data);
-            if (message.DomainObjectName !== DOMAIN_OBJECT_NAME) return;
-
-            const index = (listRef.current ?? []).findIndex((item) => item.id === message.InstanceId);
-            if (index >= 0) {
-              const updated = await api.get<TestPlanView>(`/api/testplan/view/${message.InstanceId}`);
-              setList((current) => {
-                if (!current) return current;
-                const next = [...current];
-                const i = next.findIndex((item) => item.id === message.InstanceId);
-                if (i >= 0) next[i] = updated;
-                return next;
-              });
-            } else {
-              await reloadList();
-            }
-          } catch (err) {
-            console.error("ListTestPlan: error handling notification", err);
-          }
-        });
-      })
-      .catch((err) => console.error("ListTestPlan: error opening notification stream", err));
+      } catch (err) {
+        console.error("ListTestPlan: error handling notification", err);
+      }
+    });
 
     return () => {
-      cancelled = true;
-      sseRef.current?.close();
+      source.close();
       sseRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api]);
+
+  // POST /api/testplan/generate/{id} -- usr/server/api/user_api.rs routes this
+  // to TestPlanLogic::generate, which creates a new TestRun (and one
+  // Unexecuted TestResult per active TestCase in the plan). Report the new
+  // test_run id, then offer to jump to the Test Run list to record results.
+  function generate(id: number) {
+    api
+      .post<{ test_plan_id: number; test_run_id: number }>(`/api/testplan/generate/${id}`, {})
+      .then(({ test_run_id }) => {
+        if (window.confirm(`Test run ${test_run_id} created. Go to Test Runs now?`)) {
+          navigate("/testrun");
+        }
+      })
+      .catch((err) => {
+        console.error("ListTestPlan: error generating test run", err);
+        window.alert(`Generate failed: ${err instanceof Error ? err.message : String(err)}`);
+      });
+  }
+
+  const contextMenuItems: ContextMenuItem[] = [{ label: "Generate", action: generate }];
 
   function onAdd() {
     const returnUrl = encodeURIComponent(location.pathname);
@@ -154,9 +163,17 @@ export default function ListTestPlan() {
   return (
     <>
       <h1>Test Plan</h1>
-      <p>This page demonstrates fetching Test Plan data from the server.</p>
+      <p>Right-click a plan and choose "Generate" to create a new test run with an Unexecuted result for every active test case.</p>
 
-      <DataTable data={list} columns={columns} showActions showAddButton onEdit={onEdit} onAdd={onAdd} />
+      <DataTableContextMenu
+        data={list}
+        columns={columns}
+        showActions
+        showAddButton
+        onEdit={onEdit}
+        onAdd={onAdd}
+        contextMenuItems={contextMenuItems}
+      />
     </>
   );
 }
