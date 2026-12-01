@@ -4,14 +4,37 @@
 // (the full conversation so far, newest user turn last; history is held by
 // the browser, not persisted server-side -- see docs/rust/llm-chat.md).
 //
-// Response is a streamed, SSE-shaped body (reusing the same raw-socket
-// `Upgrade` mechanism `sse_stream`/`SseUpgrade` in main.generated.rs already
-// uses for notifications) of events:
+// Response is an SSE-shaped body of events:
 //   event: token        data: {"text": "..."}            -- answer text, as it streams
 //   event: tool_call     data: {"id","name","args"}        -- about to call an mcp tool
 //   event: tool_result    data: {"id","ok","value"|"error"} -- that call's outcome
 //   event: error         data: {"message": "..."}          -- the turn failed
 //   event: done           data: {}                          -- stream finished either way
+//
+// This is a bounded stream (unlike the genuinely open-ended notification
+// stream, which relies on client disconnect and uses the raw-socket
+// `Upgrade` mechanism -- see `SseUpgrade` in main.generated.rs), so it's
+// built instead on a plain `rouille::ResponseBody::from_reader` with an
+// unknown length: tiny_http (rouille's HTTP layer) sends that as a normal
+// `Transfer-Encoding: chunked` body and emits the standard zero-length
+// terminating chunk once the reader returns EOF -- ordinary HTTP framing
+// that both ends agree closes the response, rather than requiring either
+// side to close the TCP connection itself. That distinction is not
+// cosmetic: an `Upgrade` response is hardcoded by tiny_http to answer
+// `Connection: upgrade`, which suppresses normal HTTP keep-alive bookkeeping
+// without replacing it with any other way to mark the body as finished --
+// confirmed by driving the route with a raw socket. Neither a `Connection:
+// close` *response* header (tiny_http overrides it for upgrades) nor relying
+// on the client to send one (a browser's `fetch` can't -- `Connection` is a
+// forbidden request header) made the connection close; the request just hung
+// open on both ends after `done`. `ResponseBody::from_reader` has no such
+// problem: it's ordinary chunked HTTP, so this never needed the `Upgrade`
+// mechanism's raw-socket access in the first place. A side benefit: the
+// agentic loop below sends each event over an `mpsc` channel instead of
+// writing a socket directly, and dropping the response (the browser
+// navigating away mid-turn) drops the matching `Receiver`, which fails the
+// next `tx.send()` -- so a disconnected client now stops the loop instead of
+// it running an LLM conversation nobody is listening to anymore.
 //
 // Tool calls run through `mcp_client`, forwarding the *same*
 // Authorization/X-User identity that authenticated this request (see
@@ -24,10 +47,11 @@
 // </auto-generated>
 #![allow(dead_code)]
 
-use std::io::Write;
+use std::io::Read;
+use std::sync::mpsc::{Receiver, Sender};
 
 use common::{Config, Logger};
-use rouille::{Request, Response, ResponseBody, Upgrade};
+use rouille::{Request, Response, ResponseBody};
 use serde_json::{json, Value};
 
 use crate::llm_provider::{self, ChatMessage, ProviderEvent, ToolCallRecord, ToolResultRecord};
@@ -50,6 +74,17 @@ pub fn chat_message_response(request: &Request) -> Response {
     let messages = parse_messages(&body);
     let auth = ForwardedAuth::from_request(request);
 
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        if !send_sse_event(&tx, "connected", "{}") {
+            return;
+        }
+        if let Err(message) = run_chat_loop(messages, &auth, &tx) {
+            let _ = send_sse_event(&tx, "error", &json!({ "message": message }).to_string());
+        }
+        let _ = send_sse_event(&tx, "done", "{}");
+    });
+
     Response {
         status_code: 200,
         headers: vec![
@@ -57,8 +92,8 @@ pub fn chat_message_response(request: &Request) -> Response {
             ("Cache-Control".into(), "no-cache".into()),
             ("X-Accel-Buffering".into(), "no".into()),
         ],
-        data: ResponseBody::empty(),
-        upgrade: Some(Box::new(ChatUpgrade { messages: Some(messages), auth: Some(auth) })),
+        data: ResponseBody::from_reader(ChannelReader { rx, leftover: Vec::new() }),
+        upgrade: None,
     }
 }
 
@@ -80,38 +115,57 @@ fn parse_messages(body: &Value) -> Vec<ChatMessage> {
         .unwrap_or_default()
 }
 
-struct ChatUpgrade {
-    messages: Option<Vec<ChatMessage>>,
-    auth: Option<ForwardedAuth>,
+/// Feeds a rouille `ResponseBody` from the channel the agentic-loop thread
+/// writes to. `read` blocks on `rx.recv()` until bytes are available; once
+/// the sender is dropped (the loop thread finished, right after it sends
+/// "done"), `recv()` errors and this returns `Ok(0)` -- EOF, which is what
+/// lets tiny_http close out the chunked response normally.
+struct ChannelReader {
+    rx: Receiver<Vec<u8>>,
+    leftover: Vec<u8>,
 }
 
-impl Upgrade for ChatUpgrade {
-    fn build(&mut self, socket: Box<dyn rouille::ReadWrite + Send>) {
-        let messages = self.messages.take().unwrap_or_default();
-        let auth = self.auth.take().unwrap_or(ForwardedAuth::None);
-        std::thread::spawn(move || {
-            let mut socket = socket;
-            if write_sse_event(&mut socket, "connected", "{}").is_err() {
-                return;
+impl Read for ChannelReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.leftover.is_empty() {
+            match self.rx.recv() {
+                Ok(bytes) => self.leftover = bytes,
+                Err(_) => return Ok(0), // sender dropped -- stream finished
             }
-            if let Err(message) = run_chat_loop(messages, &auth, &mut socket) {
-                let _ = write_sse_event(&mut socket, "error", &json!({ "message": message }).to_string());
-            }
-            let _ = write_sse_event(&mut socket, "done", "{}");
-        });
+        }
+        let n = buf.len().min(self.leftover.len());
+        buf[..n].copy_from_slice(&self.leftover[..n]);
+        self.leftover.drain(..n);
+        Ok(n)
     }
 }
 
-fn write_sse_event(socket: &mut dyn Write, event: &str, data_json: &str) -> std::io::Result<()> {
-    socket.write_all(format!("event: {}\ndata: {}\n\n", event, data_json).as_bytes())?;
-    socket.flush()
+/// Send one SSE-formatted event over the channel. Returns `false` if the
+/// receiving end is gone (the client disconnected, or the response body was
+/// otherwise dropped) -- callers use this to stop the agentic loop early
+/// rather than continuing a conversation nobody can see.
+fn send_sse_event(tx: &Sender<Vec<u8>>, event: &str, data_json: &str) -> bool {
+    tx.send(format!("event: {}\ndata: {}\n\n", event, data_json).into_bytes()).is_ok()
 }
 
-fn run_chat_loop(mut messages: Vec<ChatMessage>, auth: &ForwardedAuth, socket: &mut dyn Write) -> Result<(), String> {
+/// Prepended to whatever `llm.system_prompt` is configured, not a replacement
+/// for it. Added after a real exchange where the model reported a change as
+/// successful having just received two straight tool errors for that same
+/// call -- every tool error already carries a specific, actionable message
+/// (see main.generated.rs's `toDomainExpr`), but nothing told the model it
+/// was obligated to relay that to the user rather than paper over it.
+const HONESTY_PREAMBLE: &str = "If a tool call's result indicates an error (an isError result, or an explicit error field), the action did not happen: tell the user it failed and what the error said, in plain terms. Never report that an action succeeded unless a tool result actually confirmed it.";
+
+fn run_chat_loop(mut messages: Vec<ChatMessage>, auth: &ForwardedAuth, tx: &Sender<Vec<u8>>) -> Result<(), String> {
     let settings = Config::llm_settings().ok_or_else(|| {
         "chat is not configured -- add an \"llm\" section (provider, base_url, model) to ~/.<namespace>.json"
             .to_string()
     })?;
+    let system_prompt = if settings.system_prompt.trim().is_empty() {
+        HONESTY_PREAMBLE.to_string()
+    } else {
+        format!("{}\n\n{}", HONESTY_PREAMBLE, settings.system_prompt)
+    };
     let provider = llm_provider::make_provider(&settings)?;
     let tools = mcp_client::list_tools(auth).unwrap_or_else(|e| {
         Logger::warning(format!("chat: mcp tools/list failed, continuing without tools: {}", e));
@@ -122,13 +176,14 @@ fn run_chat_loop(mut messages: Vec<ChatMessage>, auth: &ForwardedAuth, socket: &
         let mut assistant_text = String::new();
         let mut requested_tool_calls: Vec<ToolCallRecord> = Vec::new();
 
-        let events = provider.stream_chat(&settings.system_prompt, &messages, &tools)?;
+        let events = provider.stream_chat(&system_prompt, &messages, &tools)?;
         for event in events {
             match event? {
                 ProviderEvent::TextDelta(delta) => {
                     assistant_text.push_str(&delta);
-                    write_sse_event(socket, "token", &json!({ "text": delta }).to_string())
-                        .map_err(|e| format!("write failed: {}", e))?;
+                    if !send_sse_event(tx, "token", &json!({ "text": delta }).to_string()) {
+                        return Ok(()); // client gone -- stop burning provider tokens on no one
+                    }
                 }
                 ProviderEvent::ToolCallRequested(call) => requested_tool_calls.push(call),
             }
@@ -143,23 +198,22 @@ fn run_chat_loop(mut messages: Vec<ChatMessage>, auth: &ForwardedAuth, socket: &
 
         let mut results = Vec::new();
         for call in &requested_tool_calls {
-            write_sse_event(
-                socket,
-                "tool_call",
-                &json!({ "id": call.id, "name": call.name, "args": call.args }).to_string(),
-            )
-            .map_err(|e| format!("write failed: {}", e))?;
+            if !send_sse_event(tx, "tool_call", &json!({ "id": call.id, "name": call.name, "args": call.args }).to_string()) {
+                return Ok(());
+            }
 
             let outcome = mcp_client::call_tool(auth, &call.name, call.args.clone());
-            write_sse_event(
-                socket,
+            let sent = send_sse_event(
+                tx,
                 "tool_result",
                 &match &outcome {
                     Ok(v) => json!({ "id": call.id, "ok": true, "value": v }).to_string(),
                     Err(e) => json!({ "id": call.id, "ok": false, "error": e }).to_string(),
                 },
-            )
-            .map_err(|e| format!("write failed: {}", e))?;
+            );
+            if !sent {
+                return Ok(());
+            }
 
             results.push(ToolResultRecord { id: call.id.clone(), result: outcome });
         }
