@@ -6,6 +6,7 @@ import { useNavigate } from "react-router-dom";
 import { useApiClient } from "../api/apiClient";
 import type { NavMenu as NavMenuItem } from "../types/NavMenu";
 import NavMenu from "./NavMenu";
+import ChatSidebar from "../components/ChatSidebar";
 import "./MainLayout.css";
 
 interface MainLayoutProps {
@@ -30,6 +31,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
   const [menuError, setMenuError] = useState(null as string | null);
   const [selectedParent, setSelectedParent] = useState(null as string | null);
   const [selectedParentId, setSelectedParentId] = useState(null as number | null);
+  const [chatOpen, setChatOpen] = useState(false);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -101,10 +103,16 @@ export default function MainLayout({ children }: MainLayoutProps) {
             )}
           </nav>
 
+          <button className="nav-link chat-toggle-button" onClick={() => setChatOpen((open) => !open)}>
+            <span className="bi bi-chat-dots-fill" aria-hidden="true"></span> Chat
+          </button>
+
         </div>
 
         <article className="content px-4">{children}</article>
       </main>
+
+      <ChatSidebar isOpen={chatOpen} onClose={() => setChatOpen(false)} />
     </div>
   );
 }

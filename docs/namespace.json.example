@@ -12,6 +12,13 @@
   },
   "loglevel": "debug",
   "logwriters": "console,file",
+  "llm": {
+    "provider": "anthropic",
+    "base_url": "https://api.anthropic.com",
+    "api_key": "YOUR_ANTHROPIC_API_KEY",
+    "model": "claude-sonnet-5",
+    "system_prompt": "You are a helpful assistant for the my-app application."
+  },
   "servers": {
     "api": { "port": "5200" },
     "scheduler": { "port": "5000" },

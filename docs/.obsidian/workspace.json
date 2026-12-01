@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "operations.md",
+                "file": "rust/llm-chat.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "operations"
+              "title": "llm-chat"
             }
           }
         ]
@@ -41,7 +41,9 @@
               "type": "file-explorer",
               "state": {
                 "sortOrder": "alphabetical",
-                "autoReveal": false
+                "autoReveal": false,
+                "showSearch": false,
+                "searchQuery": ""
               },
               "icon": "lucide-folder-closed",
               "title": "Files"
@@ -113,12 +115,12 @@
             "state": {
               "type": "outgoing-link",
               "state": {
-                "file": "operations.md",
+                "file": "rust/llm-chat.md",
                 "linksCollapsed": false,
                 "unlinkedCollapsed": true
               },
               "icon": "links-going-out",
-              "title": "Outgoing links from operations"
+              "title": "Outgoing links"
             }
           },
           {
@@ -185,9 +187,12 @@
   },
   "active": "8a6fb12eb70cbc09",
   "lastOpenFiles": [
-    "metadata.md",
+    "rust/mcp-server.md",
+    "generated-application/mcp-server.md",
     "getting-started.md",
     "index.md",
+    "operations.md",
+    "metadata.md",
     "generator.md",
     "auth0-m2m.md",
     "rust/scripting.md",

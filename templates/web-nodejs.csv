@@ -20,6 +20,7 @@ Node web app shell,model,web/nodejs/src/vite-env.d.ts,./gen/web/src,TRUE
 Node web app shell,model,web/nodejs/src/pages/Home.tsx,./gen/web/src/pages,TRUE
 Node web api client,model,web/nodejs/src/api/config.ts.cshtml,./gen/web/src/api,TRUE
 Node web api client,model,web/nodejs/src/api/apiClient.tsx.cshtml,./gen/web/src/api,TRUE
+Node web api client,model,web/nodejs/src/api/chatClient.ts,./gen/web/src/api,TRUE
 Node web types,model,web/nodejs/src/types/NavMenu.ts.cshtml,./gen/web/src/types,TRUE
 Node web auth,model,web/nodejs/src/auth/ProtectedRoute.tsx.cshtml,./gen/web/src/auth,TRUE
 Node web auth,model,web/nodejs/src/auth/LoginDisplay.tsx.cshtml,./gen/web/src/auth,TRUE
@@ -30,6 +31,8 @@ Node web layout,model,web/nodejs/src/layout/NavMenu.tsx.cshtml,./gen/web/src/lay
 Node web layout,model,web/nodejs/src/layout/NavMenu.css,./gen/web/src/layout,TRUE
 Node web components,model,web/nodejs/src/components/DataTable.tsx.cshtml,./gen/web/src/components,TRUE
 Node web components,model,web/nodejs/src/components/DataTable.css,./gen/web/src/components,TRUE
+Node web components,model,web/nodejs/src/components/ChatSidebar.tsx,./gen/web/src/components,TRUE
+Node web components,model,web/nodejs/src/components/ChatSidebar.css,./gen/web/src/components,TRUE
 Node web pages,object,web/nodejs/src/pages/Listtemplate.tsx.cshtml,./gen/web/src/pages,TRUE
 Node web pages,object,web/nodejs/src/pages/Edittemplate.tsx.cshtml,./gen/web/src/pages,TRUE
 Node web components,model,web/nodejs/src/components/TabControl.tsx.cshtml,./gen/web/src/components,TRUE

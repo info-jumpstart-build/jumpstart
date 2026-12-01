@@ -79,6 +79,41 @@ pub struct NamespaceConfig {
     /// used for the database connection, not in shared generator config.
     #[serde(default)]
     pub auth0: Option<Auth0Config>,
+    /// This application's chat-agent LLM settings (the `api` server's
+    /// `POST /api/chat/message` route) -- see `LlmConfig`. Absent entirely
+    /// means the chat feature is unconfigured; the route then returns a
+    /// clear error instead of guessing a provider.
+    #[serde(default)]
+    pub llm: Option<LlmConfig>,
+}
+
+/// This application's chat-agent LLM settings, read from the `llm` section
+/// of `~/.<namespace>.json`. Deliberately provider-agnostic: `provider`
+/// picks which wire protocol to speak, so swapping Anthropic for a local
+/// Ollama/llama.cpp/LM Studio/vLLM instance (or any other server speaking
+/// the OpenAI chat-completions format) is a config change, not a code
+/// change. See `common::llm::ChatProvider` / `Config::llm_settings`.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct LlmConfig {
+    /// `"anthropic"` (native Messages API) or `"openai-compatible"` (OpenAI
+    /// itself, or any server speaking its chat-completions wire format --
+    /// Ollama, llama.cpp `server`, LM Studio, vLLM, Groq, ...).
+    #[serde(default)]
+    pub provider: String,
+    /// API base URL, e.g. "https://api.anthropic.com" or
+    /// "http://localhost:11434/v1" for a local Ollama. Required.
+    #[serde(default)]
+    pub base_url: String,
+    /// API key. Optional -- most local servers need none.
+    #[serde(default)]
+    pub api_key: String,
+    /// Model name/id, in whatever form the provider expects
+    /// (e.g. "claude-sonnet-5" or "llama3.1").
+    #[serde(default)]
+    pub model: String,
+    /// Prepended to every conversation as the system prompt. Optional.
+    #[serde(default)]
+    pub system_prompt: String,
 }
 
 /// This application's Auth0 settings, read from the `auth0` section of
@@ -266,6 +301,19 @@ impl Config {
         })
     }
 
+    /// This application's chat-agent LLM settings (the `llm` section of
+    /// `~/.<namespace>.json`). `None` when the section is absent, or when
+    /// `provider` or `base_url` is empty -- callers should then treat chat
+    /// as unconfigured rather than guessing a default provider.
+    pub fn llm_settings() -> Option<LlmConfig> {
+        let cfg = Self::load_namespace_config();
+        let llm = cfg.llm.as_ref()?;
+        if llm.provider.trim().is_empty() || llm.base_url.trim().is_empty() {
+            return None;
+        }
+        Some(llm.clone())
+    }
+
     /// This service's own inbound Auth0 settings (tenant domain + this
     /// service's audience) from the `auth0` section of `~/.<namespace>.json`.
     /// `service` is one of `"api"`, `"scheduler"`, `"scriptagent"`. Returns
@@ -423,6 +471,7 @@ fn parse_legacy(content: &str) -> NamespaceConfig {
         loglevel: None,
         logwriters: None,
         auth0: None,
+        llm: None,
         servers: HashMap::new(),
     }
 }

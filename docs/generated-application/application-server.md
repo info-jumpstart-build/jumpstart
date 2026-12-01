@@ -35,6 +35,7 @@ The REST contract, security model, audit behavior, and notification protocol are
 | `GET` | `/api/Notification/stream` | Server-Sent Events stream (real-time updates) |
 | `POST` | `/api/Notification/publish` | Cross-node notification fan-in |
 | `GET` | `/api/Workflow/run/{id}` | Dispatch a workflow to the Scheduler |
+| `POST` | `/api/chat/message` | Streaming chat-agent turn (Rust only — see [Chat Agent](../rust/llm-chat.md)) |
 
 Entity names are matched case-insensitively against the domain name (`Customer`) or table name (`customer`).
 
