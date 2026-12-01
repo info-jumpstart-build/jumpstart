@@ -6,15 +6,20 @@
 // generator emits the structs and methods explicitly rather than building
 // schemas by hand at runtime):
 //
-//   list_<obj>   -- object_exec(obj, "select", ..)       no args
+//   list_<obj>   -- object_exec(obj, "select", ..)       { limit?, offset? }
 //   get_<obj>    -- object_exec(obj, "get", ..)          { id }
 //   create_<obj> -- object_exec(obj, "put", ..)          { <user columns, minus id> }
-//   update_<obj> -- object_exec(obj, "update", ..)       { id, <user columns, minus id> }
+//   update_<obj> -- get, merge, object_exec(obj, "update", ..) { id, <user columns, minus id, all optional> }
 //   delete_<obj> -- object_exec(obj, "delete", ..)       { id }
 //
 // Every tool call runs through the same authorized entry point the REST API
 // uses (`object_exec` -> `<Obj>Logic::exec` -> `LogicExec::call`), so RBAC and
 // audit behave identically regardless of which server a caller used.
+//
+// Only the app's own objects get tools by default; the built-in core.* system
+// tables (principals, role membership, scripts, schedules, ...) are left out
+// unless the generator ran with --mcp-core (see MetaModel.McpIncludeCore).
+// This build: core tables excluded.
 //
 // Transports (chosen at startup with `--transport stdio|http`, default
 // `stdio`; also readable from the JUMPSTART_MCP_TRANSPORT env var):
@@ -27,7 +32,10 @@
 //            authenticated the same way the API server authenticates REST
 //            calls: an Auth0 RS256 bearer token on this service's own "mcp"
 //            audience (see common::auth0, docs/auth0-setup.md), falling back
-//            to an X-User header when Auth0 is unconfigured. rmcp injects the
+//            to an X-User header when Auth0 is unconfigured. Because that
+//            header is trusted blindly, an unauthenticated instance binds
+//            127.0.0.1 only (see `bind_host`); with Auth0 configured it binds
+//            0.0.0.0. `servers.mcp.host` in ~/.jumptest.json overrides. rmcp injects the
 //            inbound http::request::Parts into the tool-call RequestContext's
 //            extensions (see `resolve_principal` below), which is how a
 //            per-call identity reaches the generated tool bodies without
@@ -64,7 +72,7 @@ use domain::server_node_core::{ServerNodeStatus, ServerNodeType};
 use logic::{object_exec, LogicContext, LogicError, OpRoleMemberLogic, ServerNodeLogic};
 use rmcp::{
     handler::server::{router::tool::ToolRouter, tool::{Extension, ToolCallContext}, wrapper::Parameters},
-    model::{CallToolRequestParams, CallToolResponse, ServerCapabilities, ServerConfig as McpServerConfig},
+    model::{CallToolRequestParams, CallToolResponse, Implementation, ServerCapabilities, ServerConfig as McpServerConfig},
     service::{RequestContext, RoleServer},
     tool, tool_handler, tool_router, ErrorData as McpError, Json, ServerHandler, ServiceExt,
 };
@@ -141,16 +149,44 @@ impl McpServer {
     }
 }
 
+/// Arguments for every list_<obj> tool.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct ListArgs {
+    /// Maximum rows to return (default 50, max 500).
+    pub limit: Option<u32>,
+    /// Number of rows to skip before returning results (default 0).
+    pub offset: Option<u32>,
+}
+
+const DEFAULT_LIST_LIMIT: usize = 50;
+const MAX_LIST_LIMIT: usize = 500;
+
+/// Page a `select` result so a large table can't flood the client's context.
+/// Returns `{ total, offset, limit, rows }`; the caller pages with `offset`.
+/// Paging is applied here, after the logic-layer select (which has no
+/// limit/offset of its own yet), so it bounds the response, not the DB read.
+fn page_rows(all: Value, limit: Option<u32>, offset: Option<u32>) -> Value {
+    let rows = match all {
+        Value::Array(rows) => rows,
+        other => return other,
+    };
+    let total = rows.len();
+    let limit = limit.map(|l| l as usize).unwrap_or(DEFAULT_LIST_LIMIT).clamp(1, MAX_LIST_LIMIT);
+    let offset = offset.map(|o| o as usize).unwrap_or(0).min(total);
+    let page: Vec<Value> = rows.into_iter().skip(offset).take(limit).collect();
+    serde_json::json!({ "total": total, "offset": offset, "limit": limit, "rows": page })
+}
+
 // ── Per-object tool argument structs + CRUD tool methods ────────────────────
 
-/// Arguments for get_testresultstatus / delete_testresultstatus.
+/// Arguments for get_test_result_status / delete_test_result_status.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct TestResultStatusGetArgs {
     /// Primary key of the Test Result Status row.
     pub id: i64,
 }
 
-/// Arguments for create_testresultstatus.
+/// Arguments for create_test_result_status.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct TestResultStatusCreateArgs {
 
@@ -159,26 +195,30 @@ pub struct TestResultStatusCreateArgs {
 
 }
 
-/// Arguments for update_testresultstatus: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/testresultstatus/{id}).
+/// Arguments for update_test_result_status: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges your fields onto it server-side, so you never need
+/// to know or resend a value you're not changing.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct TestResultStatusUpdateArgs {
     /// Primary key of the Test Result Status row to update.
     pub id: i64,
 
-    /// Name
-    pub name: String,
+    /// Name (omit to leave unchanged)
+    #[serde(default)]
+    pub name: Option<String>,
 
 }
 
-/// Arguments for get_testplan / delete_testplan.
+/// Arguments for get_test_plan / delete_test_plan.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct TestPlanGetArgs {
     /// Primary key of the Test Plan row.
     pub id: i64,
 }
 
-/// Arguments for create_testplan.
+/// Arguments for create_test_plan.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct TestPlanCreateArgs {
 
@@ -190,595 +230,38 @@ pub struct TestPlanCreateArgs {
 
 }
 
-/// Arguments for update_testplan: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/testplan/{id}).
+/// Arguments for update_test_plan: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges your fields onto it server-side, so you never need
+/// to know or resend a value you're not changing.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct TestPlanUpdateArgs {
     /// Primary key of the Test Plan row to update.
     pub id: i64,
 
-    /// Name
-    pub name: String,
+    /// Name (omit to leave unchanged)
+    #[serde(default)]
+    pub name: Option<String>,
 
-    /// Description
-    pub description: String,
-
-}
-
-/// Arguments for get_org / delete_org.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OrgGetArgs {
-    /// Primary key of the Organization row.
-    pub id: i64,
-}
-
-/// Arguments for create_org.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OrgCreateArgs {
-
-    /// Name
-    pub name: String,
+    /// Description (omit to leave unchanged)
+    #[serde(default)]
+    pub description: Option<String>,
 
 }
 
-/// Arguments for update_org: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/org/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OrgUpdateArgs {
-    /// Primary key of the Organization row to update.
-    pub id: i64,
-
-    /// Name
-    pub name: String,
-
-}
-
-/// Arguments for get_operation / delete_operation.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OperationGetArgs {
-    /// Primary key of the Operations row.
-    pub id: i64,
-}
-
-/// Arguments for create_operation.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OperationCreateArgs {
-
-    /// Object
-    pub objectname: String,
-
-    /// Method
-    pub methodname: String,
-
-}
-
-/// Arguments for update_operation: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/operation/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OperationUpdateArgs {
-    /// Primary key of the Operations row to update.
-    pub id: i64,
-
-    /// Object
-    pub objectname: String,
-
-    /// Method
-    pub methodname: String,
-
-}
-
-/// Arguments for get_oprole / delete_oprole.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OpRoleGetArgs {
-    /// Primary key of the Role row.
-    pub id: i64,
-}
-
-/// Arguments for create_oprole.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OpRoleCreateArgs {
-
-    /// Role Name
-    pub name: String,
-
-}
-
-/// Arguments for update_oprole: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/oprole/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OpRoleUpdateArgs {
-    /// Primary key of the Role row to update.
-    pub id: i64,
-
-    /// Role Name
-    pub name: String,
-
-}
-
-/// Arguments for get_cronevery / delete_cronevery.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronEveryGetArgs {
-    /// Primary key of the CronEvery row.
-    pub id: i64,
-}
-
-/// Arguments for create_cronevery.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronEveryCreateArgs {
-
-    /// Run At
-    pub name: String,
-
-}
-
-/// Arguments for update_cronevery: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/cronevery/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronEveryUpdateArgs {
-    /// Primary key of the CronEvery row to update.
-    pub id: i64,
-
-    /// Run At
-    pub name: String,
-
-}
-
-/// Arguments for get_cronminute / delete_cronminute.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronMinuteGetArgs {
-    /// Primary key of the CronMinute row.
-    pub id: i64,
-}
-
-/// Arguments for create_cronminute.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronMinuteCreateArgs {
-
-    /// Minute
-    pub name: String,
-
-}
-
-/// Arguments for update_cronminute: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/cronminute/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronMinuteUpdateArgs {
-    /// Primary key of the CronMinute row to update.
-    pub id: i64,
-
-    /// Minute
-    pub name: String,
-
-}
-
-/// Arguments for get_cronhour / delete_cronhour.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronHourGetArgs {
-    /// Primary key of the CronHour row.
-    pub id: i64,
-}
-
-/// Arguments for create_cronhour.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronHourCreateArgs {
-
-    /// Hour
-    pub name: String,
-
-}
-
-/// Arguments for update_cronhour: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/cronhour/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronHourUpdateArgs {
-    /// Primary key of the CronHour row to update.
-    pub id: i64,
-
-    /// Hour
-    pub name: String,
-
-}
-
-/// Arguments for get_crondom / delete_crondom.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronDomGetArgs {
-    /// Primary key of the CronDom row.
-    pub id: i64,
-}
-
-/// Arguments for create_crondom.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronDomCreateArgs {
-
-    /// Day Of Month
-    pub name: String,
-
-}
-
-/// Arguments for update_crondom: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/crondom/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronDomUpdateArgs {
-    /// Primary key of the CronDom row to update.
-    pub id: i64,
-
-    /// Day Of Month
-    pub name: String,
-
-}
-
-/// Arguments for get_cronmonth / delete_cronmonth.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronMonthGetArgs {
-    /// Primary key of the CronMonth row.
-    pub id: i64,
-}
-
-/// Arguments for create_cronmonth.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronMonthCreateArgs {
-
-    /// Month
-    pub name: String,
-
-}
-
-/// Arguments for update_cronmonth: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/cronmonth/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronMonthUpdateArgs {
-    /// Primary key of the CronMonth row to update.
-    pub id: i64,
-
-    /// Month
-    pub name: String,
-
-}
-
-/// Arguments for get_crondow / delete_crondow.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronDowGetArgs {
-    /// Primary key of the CronDow row.
-    pub id: i64,
-}
-
-/// Arguments for create_crondow.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronDowCreateArgs {
-
-    /// Day Of Week
-    pub name: String,
-
-}
-
-/// Arguments for update_crondow: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/crondow/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct CronDowUpdateArgs {
-    /// Primary key of the CronDow row to update.
-    pub id: i64,
-
-    /// Day Of Week
-    pub name: String,
-
-}
-
-/// Arguments for get_navmenu / delete_navmenu.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct NavMenuGetArgs {
-    /// Primary key of the Main Menu row.
-    pub id: i64,
-}
-
-/// Arguments for create_navmenu.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct NavMenuCreateArgs {
-
-    /// Parent Menu ID
-    pub parent_id: i64,
-
-    /// Ordinal
-    pub ordinal: i32,
-
-    /// Name
-    pub name: String,
-
-    /// Link
-    pub link: String,
-
-}
-
-/// Arguments for update_navmenu: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/navmenu/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct NavMenuUpdateArgs {
-    /// Primary key of the Main Menu row to update.
-    pub id: i64,
-
-    /// Parent Menu ID
-    pub parent_id: i64,
-
-    /// Ordinal
-    pub ordinal: i32,
-
-    /// Name
-    pub name: String,
-
-    /// Link
-    pub link: String,
-
-}
-
-/// Arguments for get_datasource / delete_datasource.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct DataSourceGetArgs {
-    /// Primary key of the Data Source row.
-    pub id: i64,
-}
-
-/// Arguments for create_datasource.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct DataSourceCreateArgs {
-
-    /// Name
-    pub name: String,
-
-}
-
-/// Arguments for update_datasource: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/datasource/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct DataSourceUpdateArgs {
-    /// Primary key of the Data Source row to update.
-    pub id: i64,
-
-    /// Name
-    pub name: String,
-
-}
-
-/// Arguments for get_agentstatus / delete_agentstatus.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct AgentStatusGetArgs {
-    /// Primary key of the Agent Status row.
-    pub id: i64,
-}
-
-/// Arguments for create_agentstatus.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct AgentStatusCreateArgs {
-
-    /// Status
-    pub name: String,
-
-}
-
-/// Arguments for update_agentstatus: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/agentstatus/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct AgentStatusUpdateArgs {
-    /// Primary key of the Agent Status row to update.
-    pub id: i64,
-
-    /// Status
-    pub name: String,
-
-}
-
-/// Arguments for get_onfailure / delete_onfailure.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OnFailureGetArgs {
-    /// Primary key of the On Failure Code row.
-    pub id: i64,
-}
-
-/// Arguments for create_onfailure.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OnFailureCreateArgs {
-
-    /// Action
-    pub action: String,
-
-}
-
-/// Arguments for update_onfailure: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/onfailure/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OnFailureUpdateArgs {
-    /// Primary key of the On Failure Code row to update.
-    pub id: i64,
-
-    /// Action
-    pub action: String,
-
-}
-
-/// Arguments for get_execstatus / delete_execstatus.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ExecStatusGetArgs {
-    /// Primary key of the Execution Status row.
-    pub id: i64,
-}
-
-/// Arguments for create_execstatus.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ExecStatusCreateArgs {
-
-    /// Name
-    pub name: String,
-
-    /// Image
-    pub image: String,
-
-}
-
-/// Arguments for update_execstatus: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/execstatus/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ExecStatusUpdateArgs {
-    /// Primary key of the Execution Status row to update.
-    pub id: i64,
-
-    /// Name
-    pub name: String,
-
-    /// Image
-    pub image: String,
-
-}
-
-/// Arguments for get_servernodestatus / delete_servernodestatus.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ServerNodeStatusGetArgs {
-    /// Primary key of the Server Node Status row.
-    pub id: i64,
-}
-
-/// Arguments for create_servernodestatus.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ServerNodeStatusCreateArgs {
-
-    /// Status
-    pub name: String,
-
-}
-
-/// Arguments for update_servernodestatus: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/servernodestatus/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ServerNodeStatusUpdateArgs {
-    /// Primary key of the Server Node Status row to update.
-    pub id: i64,
-
-    /// Status
-    pub name: String,
-
-}
-
-/// Arguments for get_scripttype / delete_scripttype.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ScriptTypeGetArgs {
-    /// Primary key of the Script Type row.
-    pub id: i64,
-}
-
-/// Arguments for create_scripttype.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ScriptTypeCreateArgs {
-
-    /// Name
-    pub name: String,
-
-}
-
-/// Arguments for update_scripttype: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/scripttype/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ScriptTypeUpdateArgs {
-    /// Primary key of the Script Type row to update.
-    pub id: i64,
-
-    /// Name
-    pub name: String,
-
-}
-
-/// Arguments for get_servernodetype / delete_servernodetype.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ServerNodeTypeGetArgs {
-    /// Primary key of the Server Node Type row.
-    pub id: i64,
-}
-
-/// Arguments for create_servernodetype.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ServerNodeTypeCreateArgs {
-
-    /// Name
-    pub name: String,
-
-}
-
-/// Arguments for update_servernodetype: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/servernodetype/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ServerNodeTypeUpdateArgs {
-    /// Primary key of the Server Node Type row to update.
-    pub id: i64,
-
-    /// Name
-    pub name: String,
-
-}
-
-/// Arguments for get_workflowtype / delete_workflowtype.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct WorkflowTypeGetArgs {
-    /// Primary key of the Workflow Type row.
-    pub id: i64,
-}
-
-/// Arguments for create_workflowtype.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct WorkflowTypeCreateArgs {
-
-    /// Name
-    pub name: String,
-
-}
-
-/// Arguments for update_workflowtype: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/workflowtype/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct WorkflowTypeUpdateArgs {
-    /// Primary key of the Workflow Type row to update.
-    pub id: i64,
-
-    /// Name
-    pub name: String,
-
-}
-
-/// Arguments for get_principalstatus / delete_principalstatus.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct PrincipalStatusGetArgs {
-    /// Primary key of the Principal Status row.
-    pub id: i64,
-}
-
-/// Arguments for create_principalstatus.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct PrincipalStatusCreateArgs {
-
-    /// Status
-    pub name: String,
-
-}
-
-/// Arguments for update_principalstatus: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/principalstatus/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct PrincipalStatusUpdateArgs {
-    /// Primary key of the Principal Status row to update.
-    pub id: i64,
-
-    /// Status
-    pub name: String,
-
-}
-
-/// Arguments for get_testcase / delete_testcase.
+/// Arguments for get_test_case / delete_test_case.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct TestCaseGetArgs {
     /// Primary key of the Test Case row.
     pub id: i64,
 }
 
-/// Arguments for create_testcase.
+/// Arguments for create_test_case.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct TestCaseCreateArgs {
 
-    /// Test Plan
+    /// Test Plan -- id of the referenced test_plan row (see list_test_plan)
     pub test_plan_id: i64,
 
     /// Code
@@ -807,57 +290,69 @@ pub struct TestCaseCreateArgs {
 
 }
 
-/// Arguments for update_testcase: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/testcase/{id}).
+/// Arguments for update_test_case: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges your fields onto it server-side, so you never need
+/// to know or resend a value you're not changing.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct TestCaseUpdateArgs {
     /// Primary key of the Test Case row to update.
     pub id: i64,
 
-    /// Test Plan
-    pub test_plan_id: i64,
+    /// Test Plan -- id of the referenced test_plan row (see list_test_plan) (omit to leave unchanged)
+    #[serde(default)]
+    pub test_plan_id: Option<i64>,
 
-    /// Code
-    pub code: String,
+    /// Code (omit to leave unchanged)
+    #[serde(default)]
+    pub code: Option<String>,
 
-    /// Area
-    pub area: String,
+    /// Area (omit to leave unchanged)
+    #[serde(default)]
+    pub area: Option<String>,
 
-    /// Title
-    pub title: String,
+    /// Title (omit to leave unchanged)
+    #[serde(default)]
+    pub title: Option<String>,
 
-    /// Preconditions
-    pub preconditions: String,
+    /// Preconditions (omit to leave unchanged)
+    #[serde(default)]
+    pub preconditions: Option<String>,
 
-    /// Steps
-    pub steps: String,
+    /// Steps (omit to leave unchanged)
+    #[serde(default)]
+    pub steps: Option<String>,
 
-    /// Expected Result
-    pub expected_result: String,
+    /// Expected Result (omit to leave unchanged)
+    #[serde(default)]
+    pub expected_result: Option<String>,
 
-    /// Priority
-    pub priority: String,
+    /// Priority (omit to leave unchanged)
+    #[serde(default)]
+    pub priority: Option<String>,
 
-    /// Component
-    pub component: String,
+    /// Component (omit to leave unchanged)
+    #[serde(default)]
+    pub component: Option<String>,
 
 }
 
-/// Arguments for get_testrun / delete_testrun.
+/// Arguments for get_test_run / delete_test_run.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct TestRunGetArgs {
     /// Primary key of the Test Run row.
     pub id: i64,
 }
 
-/// Arguments for create_testrun.
+/// Arguments for create_test_run.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct TestRunCreateArgs {
 
     /// Name
     pub name: String,
 
-    /// Test Plan
+    /// Test Plan -- id of the referenced test_plan row (see list_test_plan)
     pub test_plan_id: i64,
 
     /// Run At
@@ -871,494 +366,62 @@ pub struct TestRunCreateArgs {
 
 }
 
-/// Arguments for update_testrun: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/testrun/{id}).
+/// Arguments for update_test_run: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges your fields onto it server-side, so you never need
+/// to know or resend a value you're not changing.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct TestRunUpdateArgs {
     /// Primary key of the Test Run row to update.
     pub id: i64,
 
-    /// Name
-    pub name: String,
+    /// Name (omit to leave unchanged)
+    #[serde(default)]
+    pub name: Option<String>,
 
-    /// Test Plan
-    pub test_plan_id: i64,
+    /// Test Plan -- id of the referenced test_plan row (see list_test_plan) (omit to leave unchanged)
+    #[serde(default)]
+    pub test_plan_id: Option<i64>,
 
-    /// Run At
-    pub run_at: String,
+    /// Run At (omit to leave unchanged)
+    #[serde(default)]
+    pub run_at: Option<String>,
 
-    /// Run By
-    pub run_by: String,
+    /// Run By (omit to leave unchanged)
+    #[serde(default)]
+    pub run_by: Option<String>,
 
-    /// Notes
-    pub notes: String,
-
-}
-
-/// Arguments for get_oprolemap / delete_oprolemap.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OpRoleMapGetArgs {
-    /// Primary key of the Operation Group Map row.
-    pub id: i64,
-}
-
-/// Arguments for create_oprolemap.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OpRoleMapCreateArgs {
-
-    /// Operation ID
-    pub op_id: i64,
-
-    /// Role ID
-    pub op_role_id: i64,
+    /// Notes (omit to leave unchanged)
+    #[serde(default)]
+    pub notes: Option<String>,
 
 }
 
-/// Arguments for update_oprolemap: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/oprolemap/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OpRoleMapUpdateArgs {
-    /// Primary key of the Operation Group Map row to update.
-    pub id: i64,
-
-    /// Operation ID
-    pub op_id: i64,
-
-    /// Role ID
-    pub op_role_id: i64,
-
-}
-
-/// Arguments for get_schedule / delete_schedule.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ScheduleGetArgs {
-    /// Primary key of the Schedule row.
-    pub id: i64,
-}
-
-/// Arguments for create_schedule.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ScheduleCreateArgs {
-
-    /// Name
-    pub name: String,
-
-    /// Run At
-    pub cron_every_id: i64,
-
-    /// Minute
-    pub cron_minute_id: i64,
-
-    /// Hour
-    pub cron_hour_id: i64,
-
-    /// Day Of Month
-    pub cron_dom_id: i64,
-
-    /// Month
-    pub cron_month_id: i64,
-
-    /// Day Of Week
-    pub cron_dow_id: i64,
-
-    /// Schedule Label
-    pub schedule_label: String,
-
-    /// Next Run Time
-    pub next_run_time: String,
-
-    /// Last Run Time
-    pub last_run_time: String,
-
-}
-
-/// Arguments for update_schedule: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/schedule/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ScheduleUpdateArgs {
-    /// Primary key of the Schedule row to update.
-    pub id: i64,
-
-    /// Name
-    pub name: String,
-
-    /// Run At
-    pub cron_every_id: i64,
-
-    /// Minute
-    pub cron_minute_id: i64,
-
-    /// Hour
-    pub cron_hour_id: i64,
-
-    /// Day Of Month
-    pub cron_dom_id: i64,
-
-    /// Month
-    pub cron_month_id: i64,
-
-    /// Day Of Week
-    pub cron_dow_id: i64,
-
-    /// Schedule Label
-    pub schedule_label: String,
-
-    /// Next Run Time
-    pub next_run_time: String,
-
-    /// Last Run Time
-    pub last_run_time: String,
-
-}
-
-/// Arguments for get_sql / delete_sql.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct SqlGetArgs {
-    /// Primary key of the Query row.
-    pub id: i64,
-}
-
-/// Arguments for create_sql.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct SqlCreateArgs {
-
-    /// Name
-    pub name: String,
-
-    /// Data Source ID
-    pub data_source_id: i64,
-
-    /// SQL Text
-    pub sql_text: String,
-
-    /// Description
-    pub description: String,
-
-}
-
-/// Arguments for update_sql: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/sql/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct SqlUpdateArgs {
-    /// Primary key of the Query row to update.
-    pub id: i64,
-
-    /// Name
-    pub name: String,
-
-    /// Data Source ID
-    pub data_source_id: i64,
-
-    /// SQL Text
-    pub sql_text: String,
-
-    /// Description
-    pub description: String,
-
-}
-
-/// Arguments for get_script / delete_script.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ScriptGetArgs {
-    /// Primary key of the Scripts row.
-    pub id: i64,
-}
-
-/// Arguments for create_script.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ScriptCreateArgs {
-
-    /// Name
-    pub name: String,
-
-    /// Source Code
-    pub source: String,
-
-    /// Script Type
-    pub script_type_id: i64,
-
-}
-
-/// Arguments for update_script: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/script/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ScriptUpdateArgs {
-    /// Primary key of the Scripts row to update.
-    pub id: i64,
-
-    /// Name
-    pub name: String,
-
-    /// Source Code
-    pub source: String,
-
-    /// Script Type
-    pub script_type_id: i64,
-
-}
-
-/// Arguments for get_servernode / delete_servernode.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ServerNodeGetArgs {
-    /// Primary key of the Server Node row.
-    pub id: i64,
-}
-
-/// Arguments for create_servernode.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ServerNodeCreateArgs {
-
-    /// Server Node Type
-    pub server_node_type_id: i64,
-
-    /// Hostname
-    pub hostname: String,
-
-    /// Address
-    pub ip_address: String,
-
-    /// Port
-    pub port: i32,
-
-    /// Username
-    pub username: String,
-
-    /// URL
-    pub url: String,
-
-    /// User Domain
-    pub user_domain: String,
-
-    /// OS Name
-    pub os_name: String,
-
-    /// OS Version
-    pub os_version: String,
-
-    /// Architecture
-    pub architecture: String,
-
-    /// Registered At
-    pub registered_at: String,
-
-    /// Status
-    pub server_node_status_id: i64,
-
-}
-
-/// Arguments for update_servernode: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/servernode/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ServerNodeUpdateArgs {
-    /// Primary key of the Server Node row to update.
-    pub id: i64,
-
-    /// Server Node Type
-    pub server_node_type_id: i64,
-
-    /// Hostname
-    pub hostname: String,
-
-    /// Address
-    pub ip_address: String,
-
-    /// Port
-    pub port: i32,
-
-    /// Username
-    pub username: String,
-
-    /// URL
-    pub url: String,
-
-    /// User Domain
-    pub user_domain: String,
-
-    /// OS Name
-    pub os_name: String,
-
-    /// OS Version
-    pub os_version: String,
-
-    /// Architecture
-    pub architecture: String,
-
-    /// Registered At
-    pub registered_at: String,
-
-    /// Status
-    pub server_node_status_id: i64,
-
-}
-
-/// Arguments for get_principal / delete_principal.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct PrincipalGetArgs {
-    /// Primary key of the Principal row.
-    pub id: i64,
-}
-
-/// Arguments for create_principal.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct PrincipalCreateArgs {
-
-    /// First
-    pub first_name: String,
-
-    /// Last
-    pub last_name: String,
-
-    /// Username
-    pub username: String,
-
-    /// Email
-    pub email: String,
-
-    /// Status
-    pub principal_status_id: i32,
-
-    /// Created
-    pub created_date: String,
-
-    /// Last Login
-    pub last_login_date: String,
-
-}
-
-/// Arguments for update_principal: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/principal/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct PrincipalUpdateArgs {
-    /// Primary key of the Principal row to update.
-    pub id: i64,
-
-    /// First
-    pub first_name: String,
-
-    /// Last
-    pub last_name: String,
-
-    /// Username
-    pub username: String,
-
-    /// Email
-    pub email: String,
-
-    /// Status
-    pub principal_status_id: i32,
-
-    /// Created
-    pub created_date: String,
-
-    /// Last Login
-    pub last_login_date: String,
-
-}
-
-/// Arguments for get_eventservice / delete_eventservice.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct EventServiceGetArgs {
-    /// Primary key of the Events row.
-    pub id: i64,
-}
-
-/// Arguments for create_eventservice.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct EventServiceCreateArgs {
-
-    /// Event Type
-    pub event_type: String,
-
-    /// Object Filter
-    pub objectname_filter: String,
-
-    /// Method Filter
-    pub methodname_filter: String,
-
-    /// Script ID
-    pub script_id: i64,
-
-}
-
-/// Arguments for update_eventservice: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/eventservice/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct EventServiceUpdateArgs {
-    /// Primary key of the Events row to update.
-    pub id: i64,
-
-    /// Event Type
-    pub event_type: String,
-
-    /// Object Filter
-    pub objectname_filter: String,
-
-    /// Method Filter
-    pub methodname_filter: String,
-
-    /// Script ID
-    pub script_id: i64,
-
-}
-
-/// Arguments for get_process / delete_process.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ProcessGetArgs {
-    /// Primary key of the Process row.
-    pub id: i64,
-}
-
-/// Arguments for create_process.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ProcessCreateArgs {
-
-    /// Name
-    pub name: String,
-
-    /// Script
-    pub script_id: i64,
-
-}
-
-/// Arguments for update_process: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/process/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ProcessUpdateArgs {
-    /// Primary key of the Process row to update.
-    pub id: i64,
-
-    /// Name
-    pub name: String,
-
-    /// Script
-    pub script_id: i64,
-
-}
-
-/// Arguments for get_testresult / delete_testresult.
+/// Arguments for get_test_result / delete_test_result.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct TestResultGetArgs {
     /// Primary key of the Test Result row.
     pub id: i64,
 }
 
-/// Arguments for create_testresult.
+/// Arguments for create_test_result.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct TestResultCreateArgs {
 
-    /// Test Run
+    /// Test Run -- id of the referenced test_run row (see list_test_run)
     pub test_run_id: i64,
 
-    /// Test Case
+    /// Test Case -- id of the referenced test_case row (see list_test_case)
     pub test_case_id: i64,
 
-    /// Status
+    /// Status -- id of the referenced test_result_status row (see list_test_result_status)
     pub test_result_status_id: i64,
 
     /// Executed At
     pub executed_at: String,
 
-    /// Executed By
+    /// Executed By -- id of the referenced principal row (see list_principal)
     pub executed_by_id: i64,
 
     /// Actual Result
@@ -1369,274 +432,66 @@ pub struct TestResultCreateArgs {
 
 }
 
-/// Arguments for update_testresult: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/testresult/{id}).
+/// Arguments for update_test_result: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges your fields onto it server-side, so you never need
+/// to know or resend a value you're not changing.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct TestResultUpdateArgs {
     /// Primary key of the Test Result row to update.
     pub id: i64,
 
-    /// Test Run
-    pub test_run_id: i64,
-
-    /// Test Case
-    pub test_case_id: i64,
-
-    /// Status
-    pub test_result_status_id: i64,
-
-    /// Executed At
-    pub executed_at: String,
-
-    /// Executed By
-    pub executed_by_id: i64,
-
-    /// Actual Result
-    pub actual_result: String,
-
-    /// Notes
-    pub notes: String,
-
-}
-
-/// Arguments for get_principalorg / delete_principalorg.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct PrincipalOrgGetArgs {
-    /// Primary key of the Principals row.
-    pub id: i64,
-}
-
-/// Arguments for create_principalorg.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct PrincipalOrgCreateArgs {
-
-    /// Organization ID
-    pub org_id: i64,
-
-    /// Principal ID
-    pub principal_id: i64,
-
-}
-
-/// Arguments for update_principalorg: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/principalorg/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct PrincipalOrgUpdateArgs {
-    /// Primary key of the Principals row to update.
-    pub id: i64,
-
-    /// Organization ID
-    pub org_id: i64,
-
-    /// Principal ID
-    pub principal_id: i64,
-
-}
-
-/// Arguments for get_oprolemember / delete_oprolemember.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OpRoleMemberGetArgs {
-    /// Primary key of the Operation Role Members row.
-    pub id: i64,
-}
-
-/// Arguments for create_oprolemember.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OpRoleMemberCreateArgs {
-
-    /// Username
-    pub principal_id: i64,
-
-    /// Role
-    pub op_role_id: i64,
-
-}
-
-/// Arguments for update_oprolemember: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/oprolemember/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct OpRoleMemberUpdateArgs {
-    /// Primary key of the Operation Role Members row to update.
-    pub id: i64,
-
-    /// Username
-    pub principal_id: i64,
-
-    /// Role
-    pub op_role_id: i64,
-
-}
-
-/// Arguments for get_workflow / delete_workflow.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct WorkflowGetArgs {
-    /// Primary key of the Workflow row.
-    pub id: i64,
-}
-
-/// Arguments for create_workflow.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct WorkflowCreateArgs {
-
-    /// Type
-    pub workflow_type_id: i64,
-
-    /// Parent
-    pub parent_id: i64,
-
-    /// Name
-    pub name: String,
-
-    /// Sequence
-    pub seq: i32,
-
-    /// Agent
-    pub server_node_id: i64,
-
-    /// Process
-    pub process_id: i64,
-
-    /// Status
-    pub exec_status_id: i64,
-
-    /// Last Start Time
-    pub last_start_time: String,
-
-    /// LastEnd Time
-    pub last_end_time: String,
-
-    /// Schedule
-    pub schedule_id: i64,
-
-    /// On Failure
-    pub on_failure_action_id: i64,
-
-}
-
-/// Arguments for update_workflow: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/workflow/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct WorkflowUpdateArgs {
-    /// Primary key of the Workflow row to update.
-    pub id: i64,
-
-    /// Type
-    pub workflow_type_id: i64,
-
-    /// Parent
-    pub parent_id: i64,
-
-    /// Name
-    pub name: String,
-
-    /// Sequence
-    pub seq: i32,
-
-    /// Agent
-    pub server_node_id: i64,
-
-    /// Process
-    pub process_id: i64,
-
-    /// Status
-    pub exec_status_id: i64,
-
-    /// Last Start Time
-    pub last_start_time: String,
-
-    /// LastEnd Time
-    pub last_end_time: String,
-
-    /// Schedule
-    pub schedule_id: i64,
-
-    /// On Failure
-    pub on_failure_action_id: i64,
-
-}
-
-/// Arguments for get_execlog / delete_execlog.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ExecLogGetArgs {
-    /// Primary key of the Execution Log row.
-    pub id: i64,
-}
-
-/// Arguments for create_execlog.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ExecLogCreateArgs {
-
-    /// Token
-    pub token: String,
-
-    /// Process
-    pub workflow_id: i64,
-
-    /// Start Time
-    pub start_time: String,
-
-    /// End Time
-    pub end_time: String,
-
-    /// Status
-    pub exec_status_id: i64,
-
-    /// Stdout
-    pub stdout: String,
-
-    /// Stderr
-    pub stderr: String,
-
-}
-
-/// Arguments for update_execlog: the row id plus every user column
-/// (a full replace, mirroring the REST API's PUT /api/execlog/{id}).
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct ExecLogUpdateArgs {
-    /// Primary key of the Execution Log row to update.
-    pub id: i64,
-
-    /// Token
-    pub token: String,
-
-    /// Process
-    pub workflow_id: i64,
-
-    /// Start Time
-    pub start_time: String,
-
-    /// End Time
-    pub end_time: String,
-
-    /// Status
-    pub exec_status_id: i64,
-
-    /// Stdout
-    pub stdout: String,
-
-    /// Stderr
-    pub stderr: String,
+    /// Test Run -- id of the referenced test_run row (see list_test_run) (omit to leave unchanged)
+    #[serde(default)]
+    pub test_run_id: Option<i64>,
+
+    /// Test Case -- id of the referenced test_case row (see list_test_case) (omit to leave unchanged)
+    #[serde(default)]
+    pub test_case_id: Option<i64>,
+
+    /// Status -- id of the referenced test_result_status row (see list_test_result_status) (omit to leave unchanged)
+    #[serde(default)]
+    pub test_result_status_id: Option<i64>,
+
+    /// Executed At (omit to leave unchanged)
+    #[serde(default)]
+    pub executed_at: Option<String>,
+
+    /// Executed By -- id of the referenced principal row (see list_principal) (omit to leave unchanged)
+    #[serde(default)]
+    pub executed_by_id: Option<i64>,
+
+    /// Actual Result (omit to leave unchanged)
+    #[serde(default)]
+    pub actual_result: Option<String>,
+
+    /// Notes (omit to leave unchanged)
+    #[serde(default)]
+    pub notes: Option<String>,
 
 }
 
 #[tool_router(router = tool_router)]
 impl McpServer {
 
-    #[tool(name = "list_testresultstatus", description = "List all Test Result Status rows.")]
+    #[tool(name = "list_test_result_status", description = "List Test Result Status rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.")]
     async fn list_testresultstatus(
         &self,
+        params: Parameters<ListArgs>,
         Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
     ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
+        let ListArgs { limit, offset } = params.0;
+        run_on_db_thread(principal, move || {
             let mut ctx = LogicContext::new();
             object_exec("testresultstatus", "select", &mut ctx)
-                .map(Json)
+                .map(|all| Json(page_rows(all, limit, offset)))
                 .map_err(to_mcp_error)
         })
         .await
     }
 
-    #[tool(name = "get_testresultstatus", description = "Fetch one Test Result Status row by id.")]
+    #[tool(name = "get_test_result_status", description = "Fetch one Test Result Status row by id.")]
     async fn get_testresultstatus(
         &self,
         params: Parameters<TestResultStatusGetArgs>,
@@ -1652,7 +507,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "create_testresultstatus", description = "Create a new Test Result Status row.")]
+    #[tool(name = "create_test_result_status", description = "Create a new Test Result Status row.")]
     async fn create_testresultstatus(
         &self,
         params: Parameters<TestResultStatusCreateArgs>,
@@ -1672,7 +527,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "update_testresultstatus", description = "Update an existing Test Result Status row (full replace).")]
+    #[tool(name = "update_test_result_status", description = "Update an existing Test Result Status row. Only the fields you pass are changed; omit any field to leave it as-is.")]
     async fn update_testresultstatus(
         &self,
         params: Parameters<TestResultStatusUpdateArgs>,
@@ -1680,11 +535,36 @@ impl McpServer {
     ) -> Result<Json<Value>, McpError> {
         let args = params.0;
         let id = args.id;
-        let mut o = domain::TestResultStatus::new();
-
-        o.set_name(args.name);
-
         run_on_db_thread(principal, move || {
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column
+            // (the original design): an LLM is good at "change the industry
+            // to Finance" but unreliable at byte-exact-replaying a decimal or
+            // timestamp field it only ever saw rendered as JSON -- which is
+            // exactly how this surfaced: two straight `invalid decimal`/
+            // `invalid timestamp` tool errors from an update that only meant
+            // to touch one unrelated field, while the model told the user it
+            // had succeeded anyway. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // whole failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("testresultstatus", "get", &mut get_ctx).map_err(to_mcp_error)?;
+            if current.is_null() {
+                return Err(McpError::invalid_params(format!("no Test Result Status row with id {}", id), None));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::TestResultStatus::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
             let mut ctx = LogicContext::for_record(o.base);
             ctx.set_arg("id", Value::from(id));
             object_exec("testresultstatus", "update", &mut ctx)
@@ -1694,7 +574,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "delete_testresultstatus", description = "Delete a Test Result Status row.")]
+    #[tool(name = "delete_test_result_status", description = "Delete a Test Result Status row.")]
     async fn delete_testresultstatus(
         &self,
         params: Parameters<TestResultStatusGetArgs>,
@@ -1710,21 +590,23 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "list_testplan", description = "List all Test Plan rows.")]
+    #[tool(name = "list_test_plan", description = "List Test Plan rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.")]
     async fn list_testplan(
         &self,
+        params: Parameters<ListArgs>,
         Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
     ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
+        let ListArgs { limit, offset } = params.0;
+        run_on_db_thread(principal, move || {
             let mut ctx = LogicContext::new();
             object_exec("testplan", "select", &mut ctx)
-                .map(Json)
+                .map(|all| Json(page_rows(all, limit, offset)))
                 .map_err(to_mcp_error)
         })
         .await
     }
 
-    #[tool(name = "get_testplan", description = "Fetch one Test Plan row by id.")]
+    #[tool(name = "get_test_plan", description = "Fetch one Test Plan row by id.")]
     async fn get_testplan(
         &self,
         params: Parameters<TestPlanGetArgs>,
@@ -1740,7 +622,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "create_testplan", description = "Create a new Test Plan row.")]
+    #[tool(name = "create_test_plan", description = "Create a new Test Plan row.")]
     async fn create_testplan(
         &self,
         params: Parameters<TestPlanCreateArgs>,
@@ -1762,7 +644,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "update_testplan", description = "Update an existing Test Plan row (full replace).")]
+    #[tool(name = "update_test_plan", description = "Update an existing Test Plan row. Only the fields you pass are changed; omit any field to leave it as-is.")]
     async fn update_testplan(
         &self,
         params: Parameters<TestPlanUpdateArgs>,
@@ -1770,13 +652,40 @@ impl McpServer {
     ) -> Result<Json<Value>, McpError> {
         let args = params.0;
         let id = args.id;
-        let mut o = domain::TestPlan::new();
-
-        o.set_name(args.name);
-
-        o.set_description(args.description);
-
         run_on_db_thread(principal, move || {
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column
+            // (the original design): an LLM is good at "change the industry
+            // to Finance" but unreliable at byte-exact-replaying a decimal or
+            // timestamp field it only ever saw rendered as JSON -- which is
+            // exactly how this surfaced: two straight `invalid decimal`/
+            // `invalid timestamp` tool errors from an update that only meant
+            // to touch one unrelated field, while the model told the user it
+            // had succeeded anyway. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // whole failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("testplan", "get", &mut get_ctx).map_err(to_mcp_error)?;
+            if current.is_null() {
+                return Err(McpError::invalid_params(format!("no Test Plan row with id {}", id), None));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::TestPlan::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            if let Some(v) = args.description {
+                o.set_description(v);
+            }
+
             let mut ctx = LogicContext::for_record(o.base);
             ctx.set_arg("id", Value::from(id));
             object_exec("testplan", "update", &mut ctx)
@@ -1786,7 +695,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "delete_testplan", description = "Delete a Test Plan row.")]
+    #[tool(name = "delete_test_plan", description = "Delete a Test Plan row.")]
     async fn delete_testplan(
         &self,
         params: Parameters<TestPlanGetArgs>,
@@ -1802,1713 +711,23 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "list_org", description = "List all Organization rows.")]
-    async fn list_org(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("org", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_org", description = "Fetch one Organization row by id.")]
-    async fn get_org(
-        &self,
-        params: Parameters<OrgGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("org", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_org", description = "Create a new Organization row.")]
-    async fn create_org(
-        &self,
-        params: Parameters<OrgCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::Org::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("org", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_org", description = "Update an existing Organization row (full replace).")]
-    async fn update_org(
-        &self,
-        params: Parameters<OrgUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::Org::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("org", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_org", description = "Delete a Organization row.")]
-    async fn delete_org(
-        &self,
-        params: Parameters<OrgGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("org", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_operation", description = "List all Operations rows.")]
-    async fn list_operation(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("operation", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_operation", description = "Fetch one Operations row by id.")]
-    async fn get_operation(
-        &self,
-        params: Parameters<OperationGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("operation", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_operation", description = "Create a new Operations row.")]
-    async fn create_operation(
-        &self,
-        params: Parameters<OperationCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::Operation::new();
-
-        o.set_objectname(args.objectname);
-
-        o.set_methodname(args.methodname);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("operation", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_operation", description = "Update an existing Operations row (full replace).")]
-    async fn update_operation(
-        &self,
-        params: Parameters<OperationUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::Operation::new();
-
-        o.set_objectname(args.objectname);
-
-        o.set_methodname(args.methodname);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("operation", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_operation", description = "Delete a Operations row.")]
-    async fn delete_operation(
-        &self,
-        params: Parameters<OperationGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("operation", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_oprole", description = "List all Role rows.")]
-    async fn list_oprole(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("oprole", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_oprole", description = "Fetch one Role row by id.")]
-    async fn get_oprole(
-        &self,
-        params: Parameters<OpRoleGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("oprole", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_oprole", description = "Create a new Role row.")]
-    async fn create_oprole(
-        &self,
-        params: Parameters<OpRoleCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::OpRole::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("oprole", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_oprole", description = "Update an existing Role row (full replace).")]
-    async fn update_oprole(
-        &self,
-        params: Parameters<OpRoleUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::OpRole::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("oprole", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_oprole", description = "Delete a Role row.")]
-    async fn delete_oprole(
-        &self,
-        params: Parameters<OpRoleGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("oprole", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_cronevery", description = "List all CronEvery rows.")]
-    async fn list_cronevery(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("cronevery", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_cronevery", description = "Fetch one CronEvery row by id.")]
-    async fn get_cronevery(
-        &self,
-        params: Parameters<CronEveryGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("cronevery", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_cronevery", description = "Create a new CronEvery row.")]
-    async fn create_cronevery(
-        &self,
-        params: Parameters<CronEveryCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::CronEvery::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("cronevery", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_cronevery", description = "Update an existing CronEvery row (full replace).")]
-    async fn update_cronevery(
-        &self,
-        params: Parameters<CronEveryUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::CronEvery::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("cronevery", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_cronevery", description = "Delete a CronEvery row.")]
-    async fn delete_cronevery(
-        &self,
-        params: Parameters<CronEveryGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("cronevery", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_cronminute", description = "List all CronMinute rows.")]
-    async fn list_cronminute(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("cronminute", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_cronminute", description = "Fetch one CronMinute row by id.")]
-    async fn get_cronminute(
-        &self,
-        params: Parameters<CronMinuteGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("cronminute", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_cronminute", description = "Create a new CronMinute row.")]
-    async fn create_cronminute(
-        &self,
-        params: Parameters<CronMinuteCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::CronMinute::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("cronminute", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_cronminute", description = "Update an existing CronMinute row (full replace).")]
-    async fn update_cronminute(
-        &self,
-        params: Parameters<CronMinuteUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::CronMinute::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("cronminute", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_cronminute", description = "Delete a CronMinute row.")]
-    async fn delete_cronminute(
-        &self,
-        params: Parameters<CronMinuteGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("cronminute", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_cronhour", description = "List all CronHour rows.")]
-    async fn list_cronhour(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("cronhour", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_cronhour", description = "Fetch one CronHour row by id.")]
-    async fn get_cronhour(
-        &self,
-        params: Parameters<CronHourGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("cronhour", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_cronhour", description = "Create a new CronHour row.")]
-    async fn create_cronhour(
-        &self,
-        params: Parameters<CronHourCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::CronHour::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("cronhour", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_cronhour", description = "Update an existing CronHour row (full replace).")]
-    async fn update_cronhour(
-        &self,
-        params: Parameters<CronHourUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::CronHour::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("cronhour", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_cronhour", description = "Delete a CronHour row.")]
-    async fn delete_cronhour(
-        &self,
-        params: Parameters<CronHourGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("cronhour", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_crondom", description = "List all CronDom rows.")]
-    async fn list_crondom(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("crondom", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_crondom", description = "Fetch one CronDom row by id.")]
-    async fn get_crondom(
-        &self,
-        params: Parameters<CronDomGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("crondom", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_crondom", description = "Create a new CronDom row.")]
-    async fn create_crondom(
-        &self,
-        params: Parameters<CronDomCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::CronDom::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("crondom", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_crondom", description = "Update an existing CronDom row (full replace).")]
-    async fn update_crondom(
-        &self,
-        params: Parameters<CronDomUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::CronDom::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("crondom", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_crondom", description = "Delete a CronDom row.")]
-    async fn delete_crondom(
-        &self,
-        params: Parameters<CronDomGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("crondom", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_cronmonth", description = "List all CronMonth rows.")]
-    async fn list_cronmonth(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("cronmonth", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_cronmonth", description = "Fetch one CronMonth row by id.")]
-    async fn get_cronmonth(
-        &self,
-        params: Parameters<CronMonthGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("cronmonth", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_cronmonth", description = "Create a new CronMonth row.")]
-    async fn create_cronmonth(
-        &self,
-        params: Parameters<CronMonthCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::CronMonth::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("cronmonth", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_cronmonth", description = "Update an existing CronMonth row (full replace).")]
-    async fn update_cronmonth(
-        &self,
-        params: Parameters<CronMonthUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::CronMonth::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("cronmonth", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_cronmonth", description = "Delete a CronMonth row.")]
-    async fn delete_cronmonth(
-        &self,
-        params: Parameters<CronMonthGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("cronmonth", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_crondow", description = "List all CronDow rows.")]
-    async fn list_crondow(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("crondow", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_crondow", description = "Fetch one CronDow row by id.")]
-    async fn get_crondow(
-        &self,
-        params: Parameters<CronDowGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("crondow", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_crondow", description = "Create a new CronDow row.")]
-    async fn create_crondow(
-        &self,
-        params: Parameters<CronDowCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::CronDow::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("crondow", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_crondow", description = "Update an existing CronDow row (full replace).")]
-    async fn update_crondow(
-        &self,
-        params: Parameters<CronDowUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::CronDow::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("crondow", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_crondow", description = "Delete a CronDow row.")]
-    async fn delete_crondow(
-        &self,
-        params: Parameters<CronDowGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("crondow", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_navmenu", description = "List all Main Menu rows.")]
-    async fn list_navmenu(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("navmenu", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_navmenu", description = "Fetch one Main Menu row by id.")]
-    async fn get_navmenu(
-        &self,
-        params: Parameters<NavMenuGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("navmenu", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_navmenu", description = "Create a new Main Menu row.")]
-    async fn create_navmenu(
-        &self,
-        params: Parameters<NavMenuCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::NavMenu::new();
-
-        o.set_parent_id(args.parent_id);
-
-        o.set_ordinal(args.ordinal);
-
-        o.set_name(args.name);
-
-        o.set_link(args.link);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("navmenu", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_navmenu", description = "Update an existing Main Menu row (full replace).")]
-    async fn update_navmenu(
-        &self,
-        params: Parameters<NavMenuUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::NavMenu::new();
-
-        o.set_parent_id(args.parent_id);
-
-        o.set_ordinal(args.ordinal);
-
-        o.set_name(args.name);
-
-        o.set_link(args.link);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("navmenu", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_navmenu", description = "Delete a Main Menu row.")]
-    async fn delete_navmenu(
-        &self,
-        params: Parameters<NavMenuGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("navmenu", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_datasource", description = "List all Data Source rows.")]
-    async fn list_datasource(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("datasource", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_datasource", description = "Fetch one Data Source row by id.")]
-    async fn get_datasource(
-        &self,
-        params: Parameters<DataSourceGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("datasource", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_datasource", description = "Create a new Data Source row.")]
-    async fn create_datasource(
-        &self,
-        params: Parameters<DataSourceCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::DataSource::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("datasource", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_datasource", description = "Update an existing Data Source row (full replace).")]
-    async fn update_datasource(
-        &self,
-        params: Parameters<DataSourceUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::DataSource::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("datasource", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_datasource", description = "Delete a Data Source row.")]
-    async fn delete_datasource(
-        &self,
-        params: Parameters<DataSourceGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("datasource", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_agentstatus", description = "List all Agent Status rows.")]
-    async fn list_agentstatus(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("agentstatus", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_agentstatus", description = "Fetch one Agent Status row by id.")]
-    async fn get_agentstatus(
-        &self,
-        params: Parameters<AgentStatusGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("agentstatus", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_agentstatus", description = "Create a new Agent Status row.")]
-    async fn create_agentstatus(
-        &self,
-        params: Parameters<AgentStatusCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::AgentStatus::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("agentstatus", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_agentstatus", description = "Update an existing Agent Status row (full replace).")]
-    async fn update_agentstatus(
-        &self,
-        params: Parameters<AgentStatusUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::AgentStatus::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("agentstatus", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_agentstatus", description = "Delete a Agent Status row.")]
-    async fn delete_agentstatus(
-        &self,
-        params: Parameters<AgentStatusGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("agentstatus", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_onfailure", description = "List all On Failure Code rows.")]
-    async fn list_onfailure(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("onfailure", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_onfailure", description = "Fetch one On Failure Code row by id.")]
-    async fn get_onfailure(
-        &self,
-        params: Parameters<OnFailureGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("onfailure", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_onfailure", description = "Create a new On Failure Code row.")]
-    async fn create_onfailure(
-        &self,
-        params: Parameters<OnFailureCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::OnFailure::new();
-
-        o.set_action(args.action);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("onfailure", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_onfailure", description = "Update an existing On Failure Code row (full replace).")]
-    async fn update_onfailure(
-        &self,
-        params: Parameters<OnFailureUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::OnFailure::new();
-
-        o.set_action(args.action);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("onfailure", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_onfailure", description = "Delete a On Failure Code row.")]
-    async fn delete_onfailure(
-        &self,
-        params: Parameters<OnFailureGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("onfailure", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_execstatus", description = "List all Execution Status rows.")]
-    async fn list_execstatus(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("execstatus", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_execstatus", description = "Fetch one Execution Status row by id.")]
-    async fn get_execstatus(
-        &self,
-        params: Parameters<ExecStatusGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("execstatus", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_execstatus", description = "Create a new Execution Status row.")]
-    async fn create_execstatus(
-        &self,
-        params: Parameters<ExecStatusCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::ExecStatus::new();
-
-        o.set_name(args.name);
-
-        o.set_image(args.image);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("execstatus", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_execstatus", description = "Update an existing Execution Status row (full replace).")]
-    async fn update_execstatus(
-        &self,
-        params: Parameters<ExecStatusUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::ExecStatus::new();
-
-        o.set_name(args.name);
-
-        o.set_image(args.image);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("execstatus", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_execstatus", description = "Delete a Execution Status row.")]
-    async fn delete_execstatus(
-        &self,
-        params: Parameters<ExecStatusGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("execstatus", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_servernodestatus", description = "List all Server Node Status rows.")]
-    async fn list_servernodestatus(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("servernodestatus", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_servernodestatus", description = "Fetch one Server Node Status row by id.")]
-    async fn get_servernodestatus(
-        &self,
-        params: Parameters<ServerNodeStatusGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("servernodestatus", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_servernodestatus", description = "Create a new Server Node Status row.")]
-    async fn create_servernodestatus(
-        &self,
-        params: Parameters<ServerNodeStatusCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::ServerNodeStatus::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("servernodestatus", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_servernodestatus", description = "Update an existing Server Node Status row (full replace).")]
-    async fn update_servernodestatus(
-        &self,
-        params: Parameters<ServerNodeStatusUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::ServerNodeStatus::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("servernodestatus", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_servernodestatus", description = "Delete a Server Node Status row.")]
-    async fn delete_servernodestatus(
-        &self,
-        params: Parameters<ServerNodeStatusGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("servernodestatus", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_scripttype", description = "List all Script Type rows.")]
-    async fn list_scripttype(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("scripttype", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_scripttype", description = "Fetch one Script Type row by id.")]
-    async fn get_scripttype(
-        &self,
-        params: Parameters<ScriptTypeGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("scripttype", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_scripttype", description = "Create a new Script Type row.")]
-    async fn create_scripttype(
-        &self,
-        params: Parameters<ScriptTypeCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::ScriptType::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("scripttype", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_scripttype", description = "Update an existing Script Type row (full replace).")]
-    async fn update_scripttype(
-        &self,
-        params: Parameters<ScriptTypeUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::ScriptType::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("scripttype", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_scripttype", description = "Delete a Script Type row.")]
-    async fn delete_scripttype(
-        &self,
-        params: Parameters<ScriptTypeGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("scripttype", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_servernodetype", description = "List all Server Node Type rows.")]
-    async fn list_servernodetype(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("servernodetype", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_servernodetype", description = "Fetch one Server Node Type row by id.")]
-    async fn get_servernodetype(
-        &self,
-        params: Parameters<ServerNodeTypeGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("servernodetype", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_servernodetype", description = "Create a new Server Node Type row.")]
-    async fn create_servernodetype(
-        &self,
-        params: Parameters<ServerNodeTypeCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::ServerNodeType::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("servernodetype", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_servernodetype", description = "Update an existing Server Node Type row (full replace).")]
-    async fn update_servernodetype(
-        &self,
-        params: Parameters<ServerNodeTypeUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::ServerNodeType::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("servernodetype", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_servernodetype", description = "Delete a Server Node Type row.")]
-    async fn delete_servernodetype(
-        &self,
-        params: Parameters<ServerNodeTypeGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("servernodetype", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_workflowtype", description = "List all Workflow Type rows.")]
-    async fn list_workflowtype(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("workflowtype", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_workflowtype", description = "Fetch one Workflow Type row by id.")]
-    async fn get_workflowtype(
-        &self,
-        params: Parameters<WorkflowTypeGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("workflowtype", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_workflowtype", description = "Create a new Workflow Type row.")]
-    async fn create_workflowtype(
-        &self,
-        params: Parameters<WorkflowTypeCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::WorkflowType::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("workflowtype", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_workflowtype", description = "Update an existing Workflow Type row (full replace).")]
-    async fn update_workflowtype(
-        &self,
-        params: Parameters<WorkflowTypeUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::WorkflowType::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("workflowtype", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_workflowtype", description = "Delete a Workflow Type row.")]
-    async fn delete_workflowtype(
-        &self,
-        params: Parameters<WorkflowTypeGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("workflowtype", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_principalstatus", description = "List all Principal Status rows.")]
-    async fn list_principalstatus(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("principalstatus", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_principalstatus", description = "Fetch one Principal Status row by id.")]
-    async fn get_principalstatus(
-        &self,
-        params: Parameters<PrincipalStatusGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("principalstatus", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_principalstatus", description = "Create a new Principal Status row.")]
-    async fn create_principalstatus(
-        &self,
-        params: Parameters<PrincipalStatusCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::PrincipalStatus::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("principalstatus", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_principalstatus", description = "Update an existing Principal Status row (full replace).")]
-    async fn update_principalstatus(
-        &self,
-        params: Parameters<PrincipalStatusUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::PrincipalStatus::new();
-
-        o.set_name(args.name);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("principalstatus", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_principalstatus", description = "Delete a Principal Status row.")]
-    async fn delete_principalstatus(
-        &self,
-        params: Parameters<PrincipalStatusGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("principalstatus", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_testcase", description = "List all Test Case rows.")]
+    #[tool(name = "list_test_case", description = "List Test Case rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.")]
     async fn list_testcase(
         &self,
+        params: Parameters<ListArgs>,
         Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
     ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
+        let ListArgs { limit, offset } = params.0;
+        run_on_db_thread(principal, move || {
             let mut ctx = LogicContext::new();
             object_exec("testcase", "select", &mut ctx)
-                .map(Json)
+                .map(|all| Json(page_rows(all, limit, offset)))
                 .map_err(to_mcp_error)
         })
         .await
     }
 
-    #[tool(name = "get_testcase", description = "Fetch one Test Case row by id.")]
+    #[tool(name = "get_test_case", description = "Fetch one Test Case row by id.")]
     async fn get_testcase(
         &self,
         params: Parameters<TestCaseGetArgs>,
@@ -3524,7 +743,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "create_testcase", description = "Create a new Test Case row.")]
+    #[tool(name = "create_test_case", description = "Create a new Test Case row.")]
     async fn create_testcase(
         &self,
         params: Parameters<TestCaseCreateArgs>,
@@ -3560,7 +779,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "update_testcase", description = "Update an existing Test Case row (full replace).")]
+    #[tool(name = "update_test_case", description = "Update an existing Test Case row. Only the fields you pass are changed; omit any field to leave it as-is.")]
     async fn update_testcase(
         &self,
         params: Parameters<TestCaseUpdateArgs>,
@@ -3568,27 +787,68 @@ impl McpServer {
     ) -> Result<Json<Value>, McpError> {
         let args = params.0;
         let id = args.id;
-        let mut o = domain::TestCase::new();
-
-        o.set_test_plan_id(args.test_plan_id);
-
-        o.set_code(args.code);
-
-        o.set_area(args.area);
-
-        o.set_title(args.title);
-
-        o.set_preconditions(args.preconditions);
-
-        o.set_steps(args.steps);
-
-        o.set_expected_result(args.expected_result);
-
-        o.set_priority(args.priority);
-
-        o.set_component(args.component);
-
         run_on_db_thread(principal, move || {
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column
+            // (the original design): an LLM is good at "change the industry
+            // to Finance" but unreliable at byte-exact-replaying a decimal or
+            // timestamp field it only ever saw rendered as JSON -- which is
+            // exactly how this surfaced: two straight `invalid decimal`/
+            // `invalid timestamp` tool errors from an update that only meant
+            // to touch one unrelated field, while the model told the user it
+            // had succeeded anyway. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // whole failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("testcase", "get", &mut get_ctx).map_err(to_mcp_error)?;
+            if current.is_null() {
+                return Err(McpError::invalid_params(format!("no Test Case row with id {}", id), None));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::TestCase::from_base(record);
+
+            if let Some(v) = args.test_plan_id {
+                o.set_test_plan_id(v);
+            }
+
+            if let Some(v) = args.code {
+                o.set_code(v);
+            }
+
+            if let Some(v) = args.area {
+                o.set_area(v);
+            }
+
+            if let Some(v) = args.title {
+                o.set_title(v);
+            }
+
+            if let Some(v) = args.preconditions {
+                o.set_preconditions(v);
+            }
+
+            if let Some(v) = args.steps {
+                o.set_steps(v);
+            }
+
+            if let Some(v) = args.expected_result {
+                o.set_expected_result(v);
+            }
+
+            if let Some(v) = args.priority {
+                o.set_priority(v);
+            }
+
+            if let Some(v) = args.component {
+                o.set_component(v);
+            }
+
             let mut ctx = LogicContext::for_record(o.base);
             ctx.set_arg("id", Value::from(id));
             object_exec("testcase", "update", &mut ctx)
@@ -3598,7 +858,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "delete_testcase", description = "Delete a Test Case row.")]
+    #[tool(name = "delete_test_case", description = "Delete a Test Case row.")]
     async fn delete_testcase(
         &self,
         params: Parameters<TestCaseGetArgs>,
@@ -3614,21 +874,23 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "list_testrun", description = "List all Test Run rows.")]
+    #[tool(name = "list_test_run", description = "List Test Run rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.")]
     async fn list_testrun(
         &self,
+        params: Parameters<ListArgs>,
         Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
     ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
+        let ListArgs { limit, offset } = params.0;
+        run_on_db_thread(principal, move || {
             let mut ctx = LogicContext::new();
             object_exec("testrun", "select", &mut ctx)
-                .map(Json)
+                .map(|all| Json(page_rows(all, limit, offset)))
                 .map_err(to_mcp_error)
         })
         .await
     }
 
-    #[tool(name = "get_testrun", description = "Fetch one Test Run row by id.")]
+    #[tool(name = "get_test_run", description = "Fetch one Test Run row by id.")]
     async fn get_testrun(
         &self,
         params: Parameters<TestRunGetArgs>,
@@ -3644,7 +906,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "create_testrun", description = "Create a new Test Run row.")]
+    #[tool(name = "create_test_run", description = "Create a new Test Run row.")]
     async fn create_testrun(
         &self,
         params: Parameters<TestRunCreateArgs>,
@@ -3657,7 +919,7 @@ impl McpServer {
 
         o.set_test_plan_id(args.test_plan_id);
 
-        o.set_run_at(chrono::NaiveDateTime::parse_from_str(&args.run_at, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
+        o.set_run_at(chrono::NaiveDateTime::parse_from_str(&args.run_at, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("field 'run_at': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e), None))?);
 
         o.set_run_by(args.run_by);
 
@@ -3672,7 +934,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "update_testrun", description = "Update an existing Test Run row (full replace).")]
+    #[tool(name = "update_test_run", description = "Update an existing Test Run row. Only the fields you pass are changed; omit any field to leave it as-is.")]
     async fn update_testrun(
         &self,
         params: Parameters<TestRunUpdateArgs>,
@@ -3680,19 +942,52 @@ impl McpServer {
     ) -> Result<Json<Value>, McpError> {
         let args = params.0;
         let id = args.id;
-        let mut o = domain::TestRun::new();
-
-        o.set_name(args.name);
-
-        o.set_test_plan_id(args.test_plan_id);
-
-        o.set_run_at(chrono::NaiveDateTime::parse_from_str(&args.run_at, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        o.set_run_by(args.run_by);
-
-        o.set_notes(args.notes);
-
         run_on_db_thread(principal, move || {
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column
+            // (the original design): an LLM is good at "change the industry
+            // to Finance" but unreliable at byte-exact-replaying a decimal or
+            // timestamp field it only ever saw rendered as JSON -- which is
+            // exactly how this surfaced: two straight `invalid decimal`/
+            // `invalid timestamp` tool errors from an update that only meant
+            // to touch one unrelated field, while the model told the user it
+            // had succeeded anyway. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // whole failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("testrun", "get", &mut get_ctx).map_err(to_mcp_error)?;
+            if current.is_null() {
+                return Err(McpError::invalid_params(format!("no Test Run row with id {}", id), None));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::TestRun::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            if let Some(v) = args.test_plan_id {
+                o.set_test_plan_id(v);
+            }
+
+            if let Some(v) = args.run_at {
+                o.set_run_at(chrono::NaiveDateTime::parse_from_str(&v, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("field 'run_at': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e), None))?);
+            }
+
+            if let Some(v) = args.run_by {
+                o.set_run_by(v);
+            }
+
+            if let Some(v) = args.notes {
+                o.set_notes(v);
+            }
+
             let mut ctx = LogicContext::for_record(o.base);
             ctx.set_arg("id", Value::from(id));
             object_exec("testrun", "update", &mut ctx)
@@ -3702,7 +997,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "delete_testrun", description = "Delete a Test Run row.")]
+    #[tool(name = "delete_test_run", description = "Delete a Test Run row.")]
     async fn delete_testrun(
         &self,
         params: Parameters<TestRunGetArgs>,
@@ -3718,869 +1013,23 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "list_oprolemap", description = "List all Operation Group Map rows.")]
-    async fn list_oprolemap(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("oprolemap", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_oprolemap", description = "Fetch one Operation Group Map row by id.")]
-    async fn get_oprolemap(
-        &self,
-        params: Parameters<OpRoleMapGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("oprolemap", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_oprolemap", description = "Create a new Operation Group Map row.")]
-    async fn create_oprolemap(
-        &self,
-        params: Parameters<OpRoleMapCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::OpRoleMap::new();
-
-        o.set_op_id(args.op_id);
-
-        o.set_op_role_id(args.op_role_id);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("oprolemap", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_oprolemap", description = "Update an existing Operation Group Map row (full replace).")]
-    async fn update_oprolemap(
-        &self,
-        params: Parameters<OpRoleMapUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::OpRoleMap::new();
-
-        o.set_op_id(args.op_id);
-
-        o.set_op_role_id(args.op_role_id);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("oprolemap", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_oprolemap", description = "Delete a Operation Group Map row.")]
-    async fn delete_oprolemap(
-        &self,
-        params: Parameters<OpRoleMapGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("oprolemap", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_schedule", description = "List all Schedule rows.")]
-    async fn list_schedule(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("schedule", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_schedule", description = "Fetch one Schedule row by id.")]
-    async fn get_schedule(
-        &self,
-        params: Parameters<ScheduleGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("schedule", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_schedule", description = "Create a new Schedule row.")]
-    async fn create_schedule(
-        &self,
-        params: Parameters<ScheduleCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::Schedule::new();
-
-        o.set_name(args.name);
-
-        o.set_cron_every_id(args.cron_every_id);
-
-        o.set_cron_minute_id(args.cron_minute_id);
-
-        o.set_cron_hour_id(args.cron_hour_id);
-
-        o.set_cron_dom_id(args.cron_dom_id);
-
-        o.set_cron_month_id(args.cron_month_id);
-
-        o.set_cron_dow_id(args.cron_dow_id);
-
-        o.set_schedule_label(args.schedule_label);
-
-        o.set_next_run_time(chrono::NaiveDateTime::parse_from_str(&args.next_run_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        o.set_last_run_time(chrono::NaiveDateTime::parse_from_str(&args.last_run_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("schedule", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_schedule", description = "Update an existing Schedule row (full replace).")]
-    async fn update_schedule(
-        &self,
-        params: Parameters<ScheduleUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::Schedule::new();
-
-        o.set_name(args.name);
-
-        o.set_cron_every_id(args.cron_every_id);
-
-        o.set_cron_minute_id(args.cron_minute_id);
-
-        o.set_cron_hour_id(args.cron_hour_id);
-
-        o.set_cron_dom_id(args.cron_dom_id);
-
-        o.set_cron_month_id(args.cron_month_id);
-
-        o.set_cron_dow_id(args.cron_dow_id);
-
-        o.set_schedule_label(args.schedule_label);
-
-        o.set_next_run_time(chrono::NaiveDateTime::parse_from_str(&args.next_run_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        o.set_last_run_time(chrono::NaiveDateTime::parse_from_str(&args.last_run_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("schedule", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_schedule", description = "Delete a Schedule row.")]
-    async fn delete_schedule(
-        &self,
-        params: Parameters<ScheduleGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("schedule", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_sql", description = "List all Query rows.")]
-    async fn list_sql(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("sql", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_sql", description = "Fetch one Query row by id.")]
-    async fn get_sql(
-        &self,
-        params: Parameters<SqlGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("sql", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_sql", description = "Create a new Query row.")]
-    async fn create_sql(
-        &self,
-        params: Parameters<SqlCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::Sql::new();
-
-        o.set_name(args.name);
-
-        o.set_data_source_id(args.data_source_id);
-
-        o.set_sql_text(args.sql_text);
-
-        o.set_description(args.description);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("sql", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_sql", description = "Update an existing Query row (full replace).")]
-    async fn update_sql(
-        &self,
-        params: Parameters<SqlUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::Sql::new();
-
-        o.set_name(args.name);
-
-        o.set_data_source_id(args.data_source_id);
-
-        o.set_sql_text(args.sql_text);
-
-        o.set_description(args.description);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("sql", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_sql", description = "Delete a Query row.")]
-    async fn delete_sql(
-        &self,
-        params: Parameters<SqlGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("sql", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_script", description = "List all Scripts rows.")]
-    async fn list_script(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("script", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_script", description = "Fetch one Scripts row by id.")]
-    async fn get_script(
-        &self,
-        params: Parameters<ScriptGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("script", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_script", description = "Create a new Scripts row.")]
-    async fn create_script(
-        &self,
-        params: Parameters<ScriptCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::Script::new();
-
-        o.set_name(args.name);
-
-        o.set_source(args.source);
-
-        o.set_script_type_id(args.script_type_id);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("script", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_script", description = "Update an existing Scripts row (full replace).")]
-    async fn update_script(
-        &self,
-        params: Parameters<ScriptUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::Script::new();
-
-        o.set_name(args.name);
-
-        o.set_source(args.source);
-
-        o.set_script_type_id(args.script_type_id);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("script", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_script", description = "Delete a Scripts row.")]
-    async fn delete_script(
-        &self,
-        params: Parameters<ScriptGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("script", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_servernode", description = "List all Server Node rows.")]
-    async fn list_servernode(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("servernode", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_servernode", description = "Fetch one Server Node row by id.")]
-    async fn get_servernode(
-        &self,
-        params: Parameters<ServerNodeGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("servernode", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_servernode", description = "Create a new Server Node row.")]
-    async fn create_servernode(
-        &self,
-        params: Parameters<ServerNodeCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::ServerNode::new();
-
-        o.set_server_node_type_id(args.server_node_type_id);
-
-        o.set_hostname(args.hostname);
-
-        o.set_ip_address(args.ip_address);
-
-        o.set_port(args.port);
-
-        o.set_username(args.username);
-
-        o.set_url(args.url);
-
-        o.set_user_domain(args.user_domain);
-
-        o.set_os_name(args.os_name);
-
-        o.set_os_version(args.os_version);
-
-        o.set_architecture(args.architecture);
-
-        o.set_registered_at(chrono::NaiveDateTime::parse_from_str(&args.registered_at, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        o.set_server_node_status_id(args.server_node_status_id);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("servernode", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_servernode", description = "Update an existing Server Node row (full replace).")]
-    async fn update_servernode(
-        &self,
-        params: Parameters<ServerNodeUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::ServerNode::new();
-
-        o.set_server_node_type_id(args.server_node_type_id);
-
-        o.set_hostname(args.hostname);
-
-        o.set_ip_address(args.ip_address);
-
-        o.set_port(args.port);
-
-        o.set_username(args.username);
-
-        o.set_url(args.url);
-
-        o.set_user_domain(args.user_domain);
-
-        o.set_os_name(args.os_name);
-
-        o.set_os_version(args.os_version);
-
-        o.set_architecture(args.architecture);
-
-        o.set_registered_at(chrono::NaiveDateTime::parse_from_str(&args.registered_at, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        o.set_server_node_status_id(args.server_node_status_id);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("servernode", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_servernode", description = "Delete a Server Node row.")]
-    async fn delete_servernode(
-        &self,
-        params: Parameters<ServerNodeGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("servernode", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_principal", description = "List all Principal rows.")]
-    async fn list_principal(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("principal", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_principal", description = "Fetch one Principal row by id.")]
-    async fn get_principal(
-        &self,
-        params: Parameters<PrincipalGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("principal", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_principal", description = "Create a new Principal row.")]
-    async fn create_principal(
-        &self,
-        params: Parameters<PrincipalCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::Principal::new();
-
-        o.set_first_name(args.first_name);
-
-        o.set_last_name(args.last_name);
-
-        o.set_username(args.username);
-
-        o.set_email(args.email);
-
-        o.set_principal_status_id(args.principal_status_id);
-
-        o.set_created_date(chrono::NaiveDateTime::parse_from_str(&args.created_date, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        o.set_last_login_date(chrono::NaiveDateTime::parse_from_str(&args.last_login_date, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("principal", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_principal", description = "Update an existing Principal row (full replace).")]
-    async fn update_principal(
-        &self,
-        params: Parameters<PrincipalUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::Principal::new();
-
-        o.set_first_name(args.first_name);
-
-        o.set_last_name(args.last_name);
-
-        o.set_username(args.username);
-
-        o.set_email(args.email);
-
-        o.set_principal_status_id(args.principal_status_id);
-
-        o.set_created_date(chrono::NaiveDateTime::parse_from_str(&args.created_date, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        o.set_last_login_date(chrono::NaiveDateTime::parse_from_str(&args.last_login_date, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("principal", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_principal", description = "Delete a Principal row.")]
-    async fn delete_principal(
-        &self,
-        params: Parameters<PrincipalGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("principal", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_eventservice", description = "List all Events rows.")]
-    async fn list_eventservice(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("eventservice", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_eventservice", description = "Fetch one Events row by id.")]
-    async fn get_eventservice(
-        &self,
-        params: Parameters<EventServiceGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("eventservice", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_eventservice", description = "Create a new Events row.")]
-    async fn create_eventservice(
-        &self,
-        params: Parameters<EventServiceCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::EventService::new();
-
-        o.set_event_type(args.event_type);
-
-        o.set_objectname_filter(args.objectname_filter);
-
-        o.set_methodname_filter(args.methodname_filter);
-
-        o.set_script_id(args.script_id);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("eventservice", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_eventservice", description = "Update an existing Events row (full replace).")]
-    async fn update_eventservice(
-        &self,
-        params: Parameters<EventServiceUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::EventService::new();
-
-        o.set_event_type(args.event_type);
-
-        o.set_objectname_filter(args.objectname_filter);
-
-        o.set_methodname_filter(args.methodname_filter);
-
-        o.set_script_id(args.script_id);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("eventservice", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_eventservice", description = "Delete a Events row.")]
-    async fn delete_eventservice(
-        &self,
-        params: Parameters<EventServiceGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("eventservice", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_process", description = "List all Process rows.")]
-    async fn list_process(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("process", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_process", description = "Fetch one Process row by id.")]
-    async fn get_process(
-        &self,
-        params: Parameters<ProcessGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("process", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_process", description = "Create a new Process row.")]
-    async fn create_process(
-        &self,
-        params: Parameters<ProcessCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::Process::new();
-
-        o.set_name(args.name);
-
-        o.set_script_id(args.script_id);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("process", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_process", description = "Update an existing Process row (full replace).")]
-    async fn update_process(
-        &self,
-        params: Parameters<ProcessUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::Process::new();
-
-        o.set_name(args.name);
-
-        o.set_script_id(args.script_id);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("process", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_process", description = "Delete a Process row.")]
-    async fn delete_process(
-        &self,
-        params: Parameters<ProcessGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("process", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_testresult", description = "List all Test Result rows.")]
+    #[tool(name = "list_test_result", description = "List Test Result rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.")]
     async fn list_testresult(
         &self,
+        params: Parameters<ListArgs>,
         Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
     ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
+        let ListArgs { limit, offset } = params.0;
+        run_on_db_thread(principal, move || {
             let mut ctx = LogicContext::new();
             object_exec("testresult", "select", &mut ctx)
-                .map(Json)
+                .map(|all| Json(page_rows(all, limit, offset)))
                 .map_err(to_mcp_error)
         })
         .await
     }
 
-    #[tool(name = "get_testresult", description = "Fetch one Test Result row by id.")]
+    #[tool(name = "get_test_result", description = "Fetch one Test Result row by id.")]
     async fn get_testresult(
         &self,
         params: Parameters<TestResultGetArgs>,
@@ -4596,7 +1045,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "create_testresult", description = "Create a new Test Result row.")]
+    #[tool(name = "create_test_result", description = "Create a new Test Result row.")]
     async fn create_testresult(
         &self,
         params: Parameters<TestResultCreateArgs>,
@@ -4611,7 +1060,7 @@ impl McpServer {
 
         o.set_test_result_status_id(args.test_result_status_id);
 
-        o.set_executed_at(chrono::NaiveDateTime::parse_from_str(&args.executed_at, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
+        o.set_executed_at(chrono::NaiveDateTime::parse_from_str(&args.executed_at, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("field 'executed_at': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e), None))?);
 
         o.set_executed_by_id(args.executed_by_id);
 
@@ -4628,7 +1077,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "update_testresult", description = "Update an existing Test Result row (full replace).")]
+    #[tool(name = "update_test_result", description = "Update an existing Test Result row. Only the fields you pass are changed; omit any field to leave it as-is.")]
     async fn update_testresult(
         &self,
         params: Parameters<TestResultUpdateArgs>,
@@ -4636,23 +1085,60 @@ impl McpServer {
     ) -> Result<Json<Value>, McpError> {
         let args = params.0;
         let id = args.id;
-        let mut o = domain::TestResult::new();
-
-        o.set_test_run_id(args.test_run_id);
-
-        o.set_test_case_id(args.test_case_id);
-
-        o.set_test_result_status_id(args.test_result_status_id);
-
-        o.set_executed_at(chrono::NaiveDateTime::parse_from_str(&args.executed_at, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        o.set_executed_by_id(args.executed_by_id);
-
-        o.set_actual_result(args.actual_result);
-
-        o.set_notes(args.notes);
-
         run_on_db_thread(principal, move || {
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column
+            // (the original design): an LLM is good at "change the industry
+            // to Finance" but unreliable at byte-exact-replaying a decimal or
+            // timestamp field it only ever saw rendered as JSON -- which is
+            // exactly how this surfaced: two straight `invalid decimal`/
+            // `invalid timestamp` tool errors from an update that only meant
+            // to touch one unrelated field, while the model told the user it
+            // had succeeded anyway. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // whole failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("testresult", "get", &mut get_ctx).map_err(to_mcp_error)?;
+            if current.is_null() {
+                return Err(McpError::invalid_params(format!("no Test Result row with id {}", id), None));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::TestResult::from_base(record);
+
+            if let Some(v) = args.test_run_id {
+                o.set_test_run_id(v);
+            }
+
+            if let Some(v) = args.test_case_id {
+                o.set_test_case_id(v);
+            }
+
+            if let Some(v) = args.test_result_status_id {
+                o.set_test_result_status_id(v);
+            }
+
+            if let Some(v) = args.executed_at {
+                o.set_executed_at(chrono::NaiveDateTime::parse_from_str(&v, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("field 'executed_at': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e), None))?);
+            }
+
+            if let Some(v) = args.executed_by_id {
+                o.set_executed_by_id(v);
+            }
+
+            if let Some(v) = args.actual_result {
+                o.set_actual_result(v);
+            }
+
+            if let Some(v) = args.notes {
+                o.set_notes(v);
+            }
+
             let mut ctx = LogicContext::for_record(o.base);
             ctx.set_arg("id", Value::from(id));
             object_exec("testresult", "update", &mut ctx)
@@ -4662,7 +1148,7 @@ impl McpServer {
         .await
     }
 
-    #[tool(name = "delete_testresult", description = "Delete a Test Result row.")]
+    #[tool(name = "delete_test_result", description = "Delete a Test Result row.")]
     async fn delete_testresult(
         &self,
         params: Parameters<TestResultGetArgs>,
@@ -4672,430 +1158,6 @@ impl McpServer {
         run_on_db_thread(principal, move || {
             let mut ctx = LogicContext::for_id(id);
             object_exec("testresult", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_principalorg", description = "List all Principals rows.")]
-    async fn list_principalorg(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("principalorg", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_principalorg", description = "Fetch one Principals row by id.")]
-    async fn get_principalorg(
-        &self,
-        params: Parameters<PrincipalOrgGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("principalorg", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_principalorg", description = "Create a new Principals row.")]
-    async fn create_principalorg(
-        &self,
-        params: Parameters<PrincipalOrgCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::PrincipalOrg::new();
-
-        o.set_org_id(args.org_id);
-
-        o.set_principal_id(args.principal_id);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("principalorg", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_principalorg", description = "Update an existing Principals row (full replace).")]
-    async fn update_principalorg(
-        &self,
-        params: Parameters<PrincipalOrgUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::PrincipalOrg::new();
-
-        o.set_org_id(args.org_id);
-
-        o.set_principal_id(args.principal_id);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("principalorg", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_principalorg", description = "Delete a Principals row.")]
-    async fn delete_principalorg(
-        &self,
-        params: Parameters<PrincipalOrgGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("principalorg", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_oprolemember", description = "List all Operation Role Members rows.")]
-    async fn list_oprolemember(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("oprolemember", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_oprolemember", description = "Fetch one Operation Role Members row by id.")]
-    async fn get_oprolemember(
-        &self,
-        params: Parameters<OpRoleMemberGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("oprolemember", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_oprolemember", description = "Create a new Operation Role Members row.")]
-    async fn create_oprolemember(
-        &self,
-        params: Parameters<OpRoleMemberCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::OpRoleMember::new();
-
-        o.set_principal_id(args.principal_id);
-
-        o.set_op_role_id(args.op_role_id);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("oprolemember", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_oprolemember", description = "Update an existing Operation Role Members row (full replace).")]
-    async fn update_oprolemember(
-        &self,
-        params: Parameters<OpRoleMemberUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::OpRoleMember::new();
-
-        o.set_principal_id(args.principal_id);
-
-        o.set_op_role_id(args.op_role_id);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("oprolemember", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_oprolemember", description = "Delete a Operation Role Members row.")]
-    async fn delete_oprolemember(
-        &self,
-        params: Parameters<OpRoleMemberGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("oprolemember", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_workflow", description = "List all Workflow rows.")]
-    async fn list_workflow(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("workflow", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_workflow", description = "Fetch one Workflow row by id.")]
-    async fn get_workflow(
-        &self,
-        params: Parameters<WorkflowGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("workflow", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_workflow", description = "Create a new Workflow row.")]
-    async fn create_workflow(
-        &self,
-        params: Parameters<WorkflowCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::Workflow::new();
-
-        o.set_workflow_type_id(args.workflow_type_id);
-
-        o.set_parent_id(args.parent_id);
-
-        o.set_name(args.name);
-
-        o.set_seq(args.seq);
-
-        o.set_server_node_id(args.server_node_id);
-
-        o.set_process_id(args.process_id);
-
-        o.set_exec_status_id(args.exec_status_id);
-
-        o.set_last_start_time(chrono::NaiveDateTime::parse_from_str(&args.last_start_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        o.set_last_end_time(chrono::NaiveDateTime::parse_from_str(&args.last_end_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        o.set_schedule_id(args.schedule_id);
-
-        o.set_on_failure_action_id(args.on_failure_action_id);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("workflow", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_workflow", description = "Update an existing Workflow row (full replace).")]
-    async fn update_workflow(
-        &self,
-        params: Parameters<WorkflowUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::Workflow::new();
-
-        o.set_workflow_type_id(args.workflow_type_id);
-
-        o.set_parent_id(args.parent_id);
-
-        o.set_name(args.name);
-
-        o.set_seq(args.seq);
-
-        o.set_server_node_id(args.server_node_id);
-
-        o.set_process_id(args.process_id);
-
-        o.set_exec_status_id(args.exec_status_id);
-
-        o.set_last_start_time(chrono::NaiveDateTime::parse_from_str(&args.last_start_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        o.set_last_end_time(chrono::NaiveDateTime::parse_from_str(&args.last_end_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        o.set_schedule_id(args.schedule_id);
-
-        o.set_on_failure_action_id(args.on_failure_action_id);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("workflow", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_workflow", description = "Delete a Workflow row.")]
-    async fn delete_workflow(
-        &self,
-        params: Parameters<WorkflowGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("workflow", "delete", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "list_execlog", description = "List all Execution Log rows.")]
-    async fn list_execlog(
-        &self,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        run_on_db_thread(principal, || {
-            let mut ctx = LogicContext::new();
-            object_exec("execlog", "select", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "get_execlog", description = "Fetch one Execution Log row by id.")]
-    async fn get_execlog(
-        &self,
-        params: Parameters<ExecLogGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("execlog", "get", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "create_execlog", description = "Create a new Execution Log row.")]
-    async fn create_execlog(
-        &self,
-        params: Parameters<ExecLogCreateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let mut o = domain::ExecLog::new();
-
-        o.set_token(args.token);
-
-        o.set_workflow_id(args.workflow_id);
-
-        o.set_start_time(chrono::NaiveDateTime::parse_from_str(&args.start_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        o.set_end_time(chrono::NaiveDateTime::parse_from_str(&args.end_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        o.set_exec_status_id(args.exec_status_id);
-
-        o.set_stdout(args.stdout);
-
-        o.set_stderr(args.stderr);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            object_exec("execlog", "put", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "update_execlog", description = "Update an existing Execution Log row (full replace).")]
-    async fn update_execlog(
-        &self,
-        params: Parameters<ExecLogUpdateArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let args = params.0;
-        let id = args.id;
-        let mut o = domain::ExecLog::new();
-
-        o.set_token(args.token);
-
-        o.set_workflow_id(args.workflow_id);
-
-        o.set_start_time(chrono::NaiveDateTime::parse_from_str(&args.start_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        o.set_end_time(chrono::NaiveDateTime::parse_from_str(&args.end_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| McpError::invalid_params(format!("invalid timestamp (want YYYY-MM-DDTHH:MM:SS): {}", e), None))?);
-
-        o.set_exec_status_id(args.exec_status_id);
-
-        o.set_stdout(args.stdout);
-
-        o.set_stderr(args.stderr);
-
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_record(o.base);
-            ctx.set_arg("id", Value::from(id));
-            object_exec("execlog", "update", &mut ctx)
-                .map(Json)
-                .map_err(to_mcp_error)
-        })
-        .await
-    }
-
-    #[tool(name = "delete_execlog", description = "Delete a Execution Log row.")]
-    async fn delete_execlog(
-        &self,
-        params: Parameters<ExecLogGetArgs>,
-        Extension(ResolvedPrincipal(principal)): Extension<ResolvedPrincipal>,
-    ) -> Result<Json<Value>, McpError> {
-        let id = params.0.id;
-        run_on_db_thread(principal, move || {
-            let mut ctx = LogicContext::for_id(id);
-            object_exec("execlog", "delete", &mut ctx)
                 .map(Json)
                 .map_err(to_mcp_error)
         })
@@ -5166,6 +1228,16 @@ fn resolve_principal(context: &RequestContext<RoleServer>) -> Result<Option<Stri
 impl ServerHandler for McpServer {
     fn get_info(&self) -> McpServerConfig {
         McpServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(
+                Implementation::new("jumptest", env!("CARGO_PKG_VERSION"))
+                    .with_title("jumptest MCP server"),
+            )
+            .with_instructions(
+                "Tools for the jumptest application's data. Each object has list_/get_/create_/update_/delete_ \
+                 tools; foreign-key arguments take the id of a row from the referenced object's list_ tool. \
+                 list_ results are paged ({ total, offset, limit, rows }). update_ is a partial update: pass only \
+                 the fields you want to change, and omit the rest -- they keep their current value.",
+            )
     }
 
     /// Overrides the #[tool_handler]-generated `call_tool` (which would skip
@@ -5233,7 +1305,8 @@ async fn run_http() -> Result<(), Box<dyn std::error::Error>> {
     };
     use std::sync::Arc;
 
-    let port = match resolve_port("mcp", START_PORT, END_PORT) {
+    let host = bind_host();
+    let port = match resolve_port(&host, "mcp", START_PORT, END_PORT) {
         Some(p) => p,
         None => {
             Logger::error(format!("No available port in range {}-{}", START_PORT, END_PORT));
@@ -5241,7 +1314,8 @@ async fn run_http() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    std::thread::spawn(move || register_mcp_server(port));
+    let reg_host = host.clone();
+    std::thread::spawn(move || register_mcp_server(&reg_host, port));
 
     let service = StreamableHttpService::new(
         || Ok(McpServer::new()),
@@ -5249,7 +1323,7 @@ async fn run_http() -> Result<(), Box<dyn std::error::Error>> {
         StreamableHttpServerConfig::default(),
     );
     let router = axum::Router::new().nest_service("/mcp", service);
-    let addr = format!("0.0.0.0:{}", port);
+    let addr = format!("{}:{}", host, port);
     println!("MCP server listening on http://{}/mcp", addr);
     Logger::info(format!("MCP server (streamable-http) listening on http://{}/mcp", addr));
 
@@ -5258,16 +1332,41 @@ async fn run_http() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn find_port(start: u16, end: u16) -> Option<u16> {
-    (start..=end).find(|&p| std::net::TcpListener::bind(("0.0.0.0", p)).is_ok())
+/// Address to listen on. With no "mcp" Auth0 audience configured (or a
+/// --noauth build), every call's identity comes from a client-supplied
+/// X-User header, so the server only listens on loopback -- otherwise anyone
+/// who can reach the port could claim to be any user. `servers.mcp.host` in
+/// ~/.jumptest.json overrides either default (e.g. "0.0.0.0" for a
+/// trusted network, at your own risk).
+fn bind_host() -> String {
+    if let Some(h) = Config::server_host("mcp") {
+        return h;
+    }
+    let authenticated = !matches!(
+        auth0::authenticate_inbound("mcp", None),
+        auth0::AuthOutcome::Unconfigured
+    );
+    if authenticated {
+        "0.0.0.0".to_string()
+    } else {
+        Logger::warning(
+            "MCP: no Auth0 \"mcp\" audience configured -- trusting X-User headers, so listening on 127.0.0.1 only"
+                .to_string(),
+        );
+        "127.0.0.1".to_string()
+    }
+}
+
+fn find_port(host: &str, start: u16, end: u16) -> Option<u16> {
+    (start..=end).find(|&p| std::net::TcpListener::bind((host, p)).is_ok())
 }
 
 /// Same fixed-port-with-fallback resolution as the API/Scheduler/ScriptAgent
 /// servers -- see their main.generated.rs.cshtml for the full rationale.
-fn resolve_port(service: &str, default_start: u16, default_end: u16) -> Option<u16> {
+fn resolve_port(host: &str, service: &str, default_start: u16, default_end: u16) -> Option<u16> {
     match Config::server_port(service) {
         Some(configured) => {
-            if std::net::TcpListener::bind(("0.0.0.0", configured)).is_ok() {
+            if std::net::TcpListener::bind((host, configured)).is_ok() {
                 Some(configured)
             } else {
                 Logger::warning(format!(
@@ -5276,11 +1375,11 @@ fn resolve_port(service: &str, default_start: u16, default_end: u16) -> Option<u
                     service, configured, service
                 ));
                 let scan_width = default_end.saturating_sub(default_start);
-                find_port(configured, configured.saturating_add(scan_width))
-                    .or_else(|| find_port(default_start, default_end))
+                find_port(host, configured, configured.saturating_add(scan_width))
+                    .or_else(|| find_port(host, default_start, default_end))
             }
         }
-        None => find_port(default_start, default_end),
+        None => find_port(host, default_start, default_end),
     }
 }
 
@@ -5305,12 +1404,17 @@ fn init_logging() {
 /// other nodes. Uses the unchecked logic path for the same reason the API
 /// server's self-registration does: there is no request principal yet at
 /// startup, since the server is acting on its own behalf.
-fn register_mcp_server(port: u16) {
+fn register_mcp_server(host: &str, port: u16) {
     Util::populate_session_info();
 
     let computer_name = SessionInfo::get_value("ComputerName", Some("unknown")).unwrap_or_default();
-    let ip_address = "0.0.0.0".to_string();
-    let url = format!("http://{}:{}/mcp", computer_name, port);
+    let ip_address = host.to_string();
+    // A loopback-only instance is reachable only as localhost.
+    let url = if host == "127.0.0.1" {
+        format!("http://localhost:{}/mcp", port)
+    } else {
+        format!("http://{}:{}/mcp", computer_name, port)
+    };
     let username = SessionInfo::get_value("UserName", Some("")).unwrap_or_default();
     let user_domain = SessionInfo::get_value("UserDomain", Some("")).unwrap_or_default();
     let os_name = SessionInfo::get_value("OSName", Some("")).unwrap_or_default();

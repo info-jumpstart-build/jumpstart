@@ -12,11 +12,18 @@
   },
   "loglevel": "debug",
   "logwriters": "console,file",
+  "llm": {
+    "provider": "anthropic",
+    "base_url": "https://api.anthropic.com",
+    "api_key": "YOUR_ANTHROPIC_API_KEY",
+    "model": "claude-sonnet-5",
+    "system_prompt": "You are a helpful assistant for the my-app application."
+  },
   "servers": {
     "api": { "port": "5200" },
     "scheduler": { "port": "5000" },
     "scriptagent": { "port": "5100" },
-    "mcp": { "port": "5300", "principal": "mcp-service@my-app" }
+    "mcp": { "port": "5300", "principal": "mcp-service@my-app", "host": "" }
   },
   "auth0": {
     "domain": "your-tenant.us.auth0.com",

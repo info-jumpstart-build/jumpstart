@@ -17,7 +17,7 @@ const currentDir = dirname(fileURLToPath(import.meta.url));
 // plugin serves /config.json straight out of usr/web/public for both
 // servers, mirroring what the makefile does for a built/deployed copy.
 function serveUsrConfigPlugin(): Plugin {
-  const usrConfigPath = resolve(currentDir, "./public/config.json");
+  const usrConfigPath = resolve(currentDir, "../../usr/web/public/config.json");
 
   function middleware(req: { url?: string }, res: { setHeader: (name: string, value: string) => void; end: (chunk: unknown) => void }, next: () => void) {
     if (req.url === "/config.json") {

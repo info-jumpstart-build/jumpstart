@@ -15,6 +15,13 @@ export interface ApiClient {
   post<T>(path: string, body: unknown): Promise<T>;
   put<T>(path: string, body: unknown): Promise<T>;
   del(path: string): Promise<void>;
+  // The bearer token this client would attach to a normal request, or
+  // `undefined` for --noauth. Exposed for callers that can't go through
+  // get/post/put/del themselves -- currently just chatClient's streamed
+  // POST (fetch's ReadableStream body reader is how it streams the
+  // response, so it builds the request by hand rather than through this
+  // client's own json-in/json-out request()).
+  authHeader(): Promise<string | undefined>;
 }
 
 // --noauth: authentication code generation suppressed -- no access token to attach.
@@ -45,6 +52,7 @@ function createApiClient(baseUrl: string): ApiClient {
     post: <T,>(path: string, body: unknown) => request<T>(path, { method: "POST", body: JSON.stringify(body) }),
     put: <T,>(path: string, body: unknown) => request<T>(path, { method: "PUT", body: JSON.stringify(body) }),
     del: (path: string) => request<void>(path, { method: "DELETE" }),
+    authHeader: () => Promise.resolve(undefined),
   };
 }
 

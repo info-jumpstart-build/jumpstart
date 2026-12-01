@@ -12,12 +12,15 @@ namespace jumpstart {
     {
         static void PrintUsage()
         {
-            Console.WriteLine("Usage: jumpstart <model.csv> <template-definition> [<template-definition> ...] [--noauth]");
+            Console.WriteLine("Usage: jumpstart <model.csv> <template-definition> [<template-definition> ...] [--noauth] [--mcp-core]");
             Console.WriteLine("   OR: Create a ~/.jumpstart.json file with modelpath and templatedefs");
             Console.WriteLine();
             Console.WriteLine("  --noauth   Suppress authentication code generation (no Auth0 login flow");
             Console.WriteLine("             in the web frontends, no JWT enforcement in the servers).");
             Console.WriteLine("             Equivalent to \"noauth\": true in ~/.jumpstart.json.");
+            Console.WriteLine("  --mcp-core Also expose the built-in core.* system tables (principals, roles,");
+            Console.WriteLine("             scripts, schedules, ...) as MCP tools. Off by default.");
+            Console.WriteLine("             Equivalent to \"mcpcore\": true in ~/.jumpstart.json.");
         }
 
         static async Task<int> Main(string[] args)
@@ -29,6 +32,7 @@ namespace jumpstart {
             string homePath = string.Empty;
             Auth0Config auth0Config = new Auth0Config();   // populated from JSON config if present
             bool noAuth = false;
+            bool mcpCore = false;
             try
             {
                 // Pull --noauth out of the argument list wherever it appears, so it can be
@@ -39,6 +43,11 @@ namespace jumpstart {
                     if (string.Equals(a, "--noauth", StringComparison.OrdinalIgnoreCase))
                     {
                         noAuth = true;
+                        return false;
+                    }
+                    if (string.Equals(a, "--mcp-core", StringComparison.OrdinalIgnoreCase))
+                    {
+                        mcpCore = true;
                         return false;
                     }
                     return true;
@@ -112,6 +121,7 @@ namespace jumpstart {
                     auth0Config = jumpStartParams.auth0 ?? new Auth0Config();
                     // --noauth on the command line always wins; otherwise fall back to the JSON setting.
                     noAuth = noAuth || jumpStartParams.noauth;
+                    mcpCore = mcpCore || jumpStartParams.mcpcore;
 
                     if (templDefNames.Count == 0)
                     {
@@ -139,6 +149,7 @@ namespace jumpstart {
 
                 // Wire the --noauth toggle so templates can suppress authentication code generation
                 metaModel.NoAuth = noAuth;
+                metaModel.McpIncludeCore = mcpCore;
 
                 // Wire the full set of selected registries into the model so
                 // build-level templates (e.g. the root makefile) can see the

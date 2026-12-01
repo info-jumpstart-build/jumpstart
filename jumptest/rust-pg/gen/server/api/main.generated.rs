@@ -64,6 +64,15 @@ mod user_api {
     include!("../../../usr/server/api/user_api.rs");
 }
 
+// Chat agent: provider-agnostic LLM client + mcp tool-calling client (see
+// their own doc comments) and the POST /api/chat/message route they back.
+#[path = "llm_provider.generated.rs"]
+mod llm_provider;
+#[path = "mcp_client.generated.rs"]
+mod mcp_client;
+#[path = "chat.generated.rs"]
+mod chat;
+
 const START_PORT: u16 = 5200;
 const END_PORT: u16 = 5300;
 
@@ -318,6 +327,8 @@ fn handle(request: &Request) -> Response {
                 notification_stream_ticket()
             } else if rest[0].eq_ignore_ascii_case("admin") && rest[1].eq_ignore_ascii_case("clear-auth-cache") {
                 admin_clear_auth_cache()
+            } else if rest[0].eq_ignore_ascii_case("chat") && rest[1].eq_ignore_ascii_case("message") {
+                chat::chat_message_response(request)
             } else {
                 Response::empty_404()
             }

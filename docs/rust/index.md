@@ -110,4 +110,5 @@ Each generated crate is an ordinary Cargo crate with a `makefile` wrapping `carg
 - [Logic & the dispatch model](logic-dispatch.md) — how interception, authorization, and the hook pipeline work, and how to extend the model from `usr/` code.
 - [Scripting with Rhai](scripting.md) — running database-stored scripts in process, the capabilities exposed to them, and sample calls.
 - [MCP Server](mcp-server.md) — the domain model as MCP tools, transports, and authentication.
+- [Chat Agent](llm-chat.md) — the provider-agnostic LLM chat route on `api`, and the React sidebar it backs.
 - [Operations Notes](../operations.md) — Rust-specific build/run gotchas (code signing, launchers, ports).
