@@ -35,12 +35,6 @@ pub struct DataSourceConfig {
 pub struct ServerConfig {
     #[serde(default)]
     pub port: String,
-    /// Trusted local principal this service runs as when it has no per-request
-    /// identity of its own (e.g. the MCP server's stdio transport, which has no
-    /// bearer token to authenticate). Set once at startup and used for every
-    /// logic-layer call made under that transport. See `Config::server_principal`.
-    #[serde(default)]
-    pub principal: String,
     /// Interface address to listen on (e.g. "127.0.0.1" or "0.0.0.0"). Empty
     /// means the service picks its own default -- see `Config::server_host`.
     #[serde(default)]
@@ -279,24 +273,12 @@ impl Config {
     }
 
     /// Listen address configured for `service` (`servers.<service>.host`).
-    /// `None` when absent or empty; the MCP server then binds loopback-only
-    /// unless Auth0 is configured for it (see its `bind_host`).
+    /// `None` when absent or empty, in which case the service picks its own
+    /// default.
     pub fn server_host(service: &str) -> Option<String> {
         let cfg = Self::load_namespace_config();
         cfg.servers.get(service).and_then(|s| {
             let trimmed = s.host.trim();
-            if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
-        })
-    }
-
-    /// Trusted local principal configured for `service` (currently only the
-    /// MCP server's stdio transport uses this -- see `Config::server_principal`'s
-    /// callers). `None` when the section, the service's entry, or its
-    /// `principal` is absent or empty.
-    pub fn server_principal(service: &str) -> Option<String> {
-        let cfg = Self::load_namespace_config();
-        cfg.servers.get(service).and_then(|s| {
-            let trimmed = s.principal.trim();
             if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
         })
     }

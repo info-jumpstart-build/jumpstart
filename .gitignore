@@ -6,6 +6,7 @@ packages
 *.log
 *.exe
 CLAUDE.md
+PLAN.md
 # Claude Code worktrees (local-only, not for version control)
 .claude/worktrees/
 

@@ -37,7 +37,7 @@ use crate::config::{Config, M2MClientSettings};
 /// inbound checks report `Unconfigured` (so the Scheduler/ScriptAgent M2M
 /// gates let requests through) and `m2m_token` returns `Ok(None)` (so
 /// inter-server calls go out without a token, and no Auth0 round trip).
-const NO_AUTH: bool = true;
+const NO_AUTH: bool = false;
 
 // ── Inbound: validate a bearer token against this service's own audience ───
 

@@ -3,16 +3,25 @@
 //
 // Selects a ScriptProvider for a script type. The .NET factory mapped
 // script_type_id to C#/PowerShell/Python compilers; the Rust runtime uses Rhai
-// as the engine. Additional language providers can be selected here later.
+// as the engine for everything except `ScriptType::Agent`, which runs the
+// script's `source` as an LLM agent's goal through `AgentProvider` instead of
+// as code. Additional language providers can be selected here later.
 // </auto-generated>
 
+use domain::script_core::ScriptType;
+
+use crate::agent_provider::AgentProvider;
 use crate::i_script_provider::ScriptProvider;
 use crate::rhai_provider::RhaiProvider;
 
 pub struct ScriptProviderFactory;
 
 impl ScriptProviderFactory {
-    pub fn create_provider(_script_type_id: i64) -> Box<dyn ScriptProvider> {
-        Box::new(RhaiProvider::new())
+    pub fn create_provider(script_type_id: i64) -> Box<dyn ScriptProvider> {
+        if ScriptType::from_i64(script_type_id) == Some(ScriptType::Agent) {
+            Box::new(AgentProvider::new())
+        } else {
+            Box::new(RhaiProvider::new())
+        }
     }
 }

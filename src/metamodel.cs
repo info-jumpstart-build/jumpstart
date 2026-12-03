@@ -971,16 +971,18 @@ public class ViewRelationship
         // servers. Templates reference this as @Model.NoAuth.
         public bool NoAuth { get; set; } = false;
 
-        // ── MCP core-table toggle (--mcp-core CLI flag / "mcpcore" in ~/.jumpstart.json) ──
-        // The MCP server exposes CRUD tools for the app's own objects only by
-        // default. The built-in core.* system tables (principals, role
-        // membership, scripts, SQL, schedules, ...) are left out: they bloat
-        // every client's tool list ~5x, and write access to them lets an
-        // LLM acting as an admin grant roles or plant scripts the ScriptAgent
-        // will run. Set this to opt back in. Templates read McpObjects.
+        // ── Agent-tool core-table toggle (--mcp-core CLI flag / "mcpcore" in ~/.jumpstart.json) ──
+        // The LLM agent toolkit (agent::toolkit, linked into both `api`'s chat
+        // route and `scriptagent`'s autonomous agents) exposes CRUD tools for
+        // the app's own objects only by default. The built-in core.* system
+        // tables (principals, role membership, scripts, SQL, schedules, ...)
+        // are left out: they bloat every agent's tool list ~5x, and write
+        // access to them lets an LLM acting as an admin grant roles or plant
+        // scripts the ScriptAgent will run. Set this to opt back in. Templates
+        // read McpObjects.
         public bool McpIncludeCore { get; set; } = false;
 
-        /// <summary>The objects the MCP server generates tools for (see McpIncludeCore).</summary>
+        /// <summary>The objects the LLM agent toolkit generates tools for (see McpIncludeCore).</summary>
         public IEnumerable<MetaObject> McpObjects =>
             McpIncludeCore ? Objects : Objects.Where(o => !string.Equals(o.SchemaName, "core", StringComparison.OrdinalIgnoreCase));
 

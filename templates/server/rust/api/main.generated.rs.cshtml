@@ -64,12 +64,9 @@ mod user_api {
     include!("../../../usr/server/api/user_api.rs");
 }
 
-// Chat agent: provider-agnostic LLM client + mcp tool-calling client (see
-// their own doc comments) and the POST /api/chat/message route they back.
-#[path = "llm_provider.generated.rs"]
-mod llm_provider;
-#[path = "mcp_client.generated.rs"]
-mod mcp_client;
+// Chat agent: the POST /api/chat/message route, backed by the shared `agent`
+// crate (provider-agnostic LLM client + in-process domain-model toolkit --
+// see their own doc comments).
 #[path = "chat.generated.rs"]
 mod chat;
 

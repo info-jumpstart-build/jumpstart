@@ -597,6 +597,16 @@ fn update_object(object: &str, id: i64, record: &BaseObject) -> Result<Value, St
 /// re-register on new ports, so their ids drift) or points at the wrong node
 /// type — the cause of a `POST .../api/scriptagent/execute` 404 against a
 /// non-agent URL.
+/// `preferred_id == 0` means the workflow was never pinned to a specific
+/// agent -- any online one will do, same as always. A *pinned* workflow
+/// (`preferred_id != 0`) is a different case: that agent's identity may be
+/// load-bearing (a least-privilege `scriptagent` instance an autonomous
+/// agent workflow was deliberately routed to -- see docs/rust/scripting.md),
+/// so if it isn't online this returns `None` rather than silently
+/// substituting a different agent under a different identity. There is
+/// deliberately no backup/failover list yet (a `process.backup_server_node_id`
+/// or similar is a future enhancement, not this): a pinned agent being
+/// offline is simply a failed workflow for now.
 fn resolve_agent(preferred_id: i64) -> Option<(i64, String)> {
     let sql = format!(
         "SELECT id, url FROM core.server_node \
@@ -614,15 +624,10 @@ fn resolve_agent(preferred_id: i64) -> Option<(i64, String)> {
     if agents.is_empty() {
         return None;
     }
-    if let Some(agent) = agents.iter().find(|(agent_id, _)| *agent_id == preferred_id) {
-        return Some(agent.clone());
+    if preferred_id == 0 {
+        return Some(agents[0].clone());
     }
-    Logger::warning(format!(
-        "scheduler: assigned server_node {} is not an online ScriptAgent; \
-         falling back to agent {} ({})",
-        preferred_id, agents[0].0, agents[0].1
-    ));
-    Some(agents[0].clone())
+    agents.iter().find(|(agent_id, _)| *agent_id == preferred_id).cloned()
 }
 
 fn base_object_from_value(value: &Value) -> BaseObject {

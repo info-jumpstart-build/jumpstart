@@ -19,7 +19,7 @@ namespace jumpstart {
             Console.WriteLine("             in the web frontends, no JWT enforcement in the servers).");
             Console.WriteLine("             Equivalent to \"noauth\": true in ~/.jumpstart.json.");
             Console.WriteLine("  --mcp-core Also expose the built-in core.* system tables (principals, roles,");
-            Console.WriteLine("             scripts, schedules, ...) as MCP tools. Off by default.");
+            Console.WriteLine("             scripts, schedules, ...) as in-process LLM agent tools. Off by default.");
             Console.WriteLine("             Equivalent to \"mcpcore\": true in ~/.jumpstart.json.");
         }
 

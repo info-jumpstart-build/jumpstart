@@ -64,12 +64,9 @@ mod user_api {
     include!("../../../usr/server/api/user_api.rs");
 }
 
-// Chat agent: provider-agnostic LLM client + mcp tool-calling client (see
-// their own doc comments) and the POST /api/chat/message route they back.
-#[path = "llm_provider.generated.rs"]
-mod llm_provider;
-#[path = "mcp_client.generated.rs"]
-mod mcp_client;
+// Chat agent: the POST /api/chat/message route, backed by the shared `agent`
+// crate (provider-agnostic LLM client + in-process domain-model toolkit --
+// see their own doc comments).
 #[path = "chat.generated.rs"]
 mod chat;
 
@@ -131,11 +128,36 @@ fn main() {
             };
         }
 
-        // --noauth: authentication code generation suppressed. Always fall back to the
-        // X-User request header (or no principal), exactly like the Auth0-unconfigured path,
-        // so RBAC checks (OpRoleMemberLogic::authorized) still run against whatever identity
-        // the caller supplies.
-        OpRoleMemberLogic::set_current_user(request.header("X-User"));
+        // Identity: validate the Auth0 bearer token (RS256 against the
+        // tenant's JWKS) and set the principal for the logic-layer
+        // authorization check. Cleared on every request (even failures) so a
+        // reused worker thread can't leak a previous request's user.
+        match auth0::authenticate_inbound("api", request.header("Authorization")) {
+            auth0::AuthOutcome::Authenticated(user) => {
+                OpRoleMemberLogic::set_current_user(Some(user.as_str()));
+            }
+            auth0::AuthOutcome::Unconfigured => {
+                // No "api" audience in ~/.<namespace>.json's `auth0` section
+                // (see docs/auth0-setup.md) -- fall back to the pre-Auth0
+                // X-User header so local development / jumptest keep working.
+                OpRoleMemberLogic::set_current_user(request.header("X-User"));
+            }
+            auth0::AuthOutcome::Missing => {
+                OpRoleMemberLogic::set_current_user(None);
+                return with_cors(
+                    request,
+                    Response::text("missing bearer token").with_status_code(401),
+                );
+            }
+            auth0::AuthOutcome::Invalid(reason) => {
+                OpRoleMemberLogic::set_current_user(None);
+                Logger::warning(format!("JWT validation failed: {}", reason));
+                return with_cors(
+                    request,
+                    Response::text("invalid bearer token").with_status_code(401),
+                );
+            }
+        }
 
         let response = handle(request);
         with_cors(request, response)

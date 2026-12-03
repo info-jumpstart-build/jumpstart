@@ -92,6 +92,36 @@ where op.objectname = '^(objectname)'
     }
 }
 
+/// A real OS identity check, not an environment variable: `$USER`/`$USERNAME`
+/// is just a string whoever set the process's environment chose, not a
+/// credential the OS verified -- the distinction matters once a process's
+/// identity is load-bearing for RBAC (see docs/rust/scripting.md's note on
+/// deploying one `scriptagent` per least-privilege identity). On failure
+/// (e.g. no passwd entry for this uid) this returns `"unknown"` rather than
+/// falling back to the environment variable, which would defeat the point.
+#[cfg(unix)]
+fn auth_os_user() -> String {
+    let uid = unsafe { libc::getuid() };
+    let mut buf = vec![0u8; 4096];
+    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut result: *mut libc::passwd = std::ptr::null_mut();
+    let rc = unsafe {
+        libc::getpwuid_r(uid, &mut pwd, buf.as_mut_ptr() as *mut libc::c_char, buf.len(), &mut result)
+    };
+    if rc != 0 || result.is_null() || pwd.pw_name.is_null() {
+        return "unknown".to_string();
+    }
+    unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) }
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Non-Unix fallback. `GetUserNameW` would be the equivalent real identity
+/// call on Windows; this stack isn't exercised there yet, so it isn't wired
+/// up -- this environment-variable read is weaker than the Unix path above
+/// (see its doc comment) and should be replaced before relying on per-OS-user
+/// RBAC on Windows.
+#[cfg(not(unix))]
 fn auth_os_user() -> String {
     std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))

@@ -90,6 +90,8 @@ pub fn object_exec(
         "workflow" => crate::WorkflowLogic::exec(method, ctx),
         
         "execlog" | "exec_log" => crate::ExecLogLogic::exec(method, ctx),
+        
+        "agenttoolcall" | "agent_tool_call" => crate::AgentToolCallLogic::exec(method, ctx),
                 _ => Err(LogicError::Event(format!("unknown object '{}'", domain_obj))),
     }
 }
@@ -176,6 +178,8 @@ pub fn object_exec_unchecked(
         "workflow" => crate::WorkflowLogic::exec_unchecked(method, ctx),
         
         "execlog" | "exec_log" => crate::ExecLogLogic::exec_unchecked(method, ctx),
+        
+        "agenttoolcall" | "agent_tool_call" => crate::AgentToolCallLogic::exec_unchecked(method, ctx),
                 _ => Err(LogicError::Event(format!("unknown object '{}'", domain_obj))),
     }
 }

@@ -16,3 +16,6 @@ logic = { path = "../logic" }
 serde_json = "1"
 rhai = { version = "1", features = ["serde"] }
 ureq = "2"
+# Provider-agnostic LLM client + in-process domain-model toolkit, used by
+# agent_provider.core.rs for `ScriptType::Agent` scripts.
+agent = { path = "../agent" }

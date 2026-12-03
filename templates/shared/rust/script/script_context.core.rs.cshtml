@@ -24,6 +24,31 @@ pub struct ScriptContext {
     pub script_exception: Option<String>,
     /// 0 = success, >= 1 = error.
     pub ret_code: i32,
+
+    // ---- `ScriptType::Agent` only (see script::agent_provider) ------------
+    /// Caps on the tool-calling loop, parsed from `process` columns if this
+    /// generator version grows them; `None` uses `AgentProvider`'s defaults.
+    pub max_tool_rounds: Option<usize>,
+    pub max_wall_clock_secs: Option<u64>,
+    /// Set by the agent provider when the model calls `request_human_approval`
+    /// instead of finishing -- the caller (`scriptagent`) reads this to set
+    /// `ExecStatus::Suspended` instead of `Completed`/`Failed`.
+    pub escalation_reason: Option<String>,
+    /// Every tool call/result made during this run, in order -- persisted by
+    /// the caller as `core.agent_tool_call` rows after the run finishes,
+    /// whether it succeeded, failed, or escalated.
+    pub transcript: Vec<AgentToolCallRecord>,
+}
+
+/// One tool call/result pair for the durable transcript (see `ScriptContext::transcript`).
+#[derive(Debug, Clone)]
+pub struct AgentToolCallRecord {
+    pub seq: i32,
+    pub tool_name: String,
+    pub args: Value,
+    pub result: Option<Value>,
+    pub is_error: bool,
+    pub called_at: String,
 }
 
 impl ScriptContext {

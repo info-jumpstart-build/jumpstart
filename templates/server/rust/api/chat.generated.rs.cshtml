@@ -6,7 +6,7 @@
 //
 // Response is an SSE-shaped body of events:
 //   event: token        data: {"text": "..."}            -- answer text, as it streams
-//   event: tool_call     data: {"id","name","args"}        -- about to call an mcp tool
+//   event: tool_call     data: {"id","name","args"}        -- about to call a tool
 //   event: tool_result    data: {"id","ok","value"|"error"} -- that call's outcome
 //   event: error         data: {"message": "..."}          -- the turn failed
 //   event: done           data: {}                          -- stream finished either way
@@ -36,26 +36,36 @@
 // next `tx.send()` -- so a disconnected client now stops the loop instead of
 // it running an LLM conversation nobody is listening to anymore.
 //
-// Tool calls run through `mcp_client`, forwarding the *same*
-// Authorization/X-User identity that authenticated this request (see
-// `ForwardedAuth` in mcp_client.generated.rs) -- RBAC on the mcp side is
-// exactly what the signed-in user could already do, not a service account.
-// This route itself needs no per-operation authorization check, the same
-// "infrastructure-only" reasoning as `notification_publish`/`workflow_run`
-// in main.generated.rs: the normal request-level auth gate (Auth0 bearer or
-// X-User, checked before `handle()` even runs) is what gates it.
+// Tool calls run through `agent::toolkit::call_tool`, in-process -- no
+// network hop, no forwarded header. `toolkit` calls `object_exec` directly
+// in whichever thread is running at the time, and authorization is keyed
+// off `OpRoleMemberLogic::current_user()`'s thread-local, not any argument
+// passed in; the agentic loop itself runs on a *new* thread (spawned below,
+// so the SSE stream can start replying immediately), so this route captures
+// the identity `main.generated.rs`'s request handler already resolved
+// (Auth0 bearer or X-User, or the OS-user fallback for an unauthenticated
+// request) on the request thread, before handing off, and re-applies it on
+// the new thread -- the same capture-then-reapply pattern the retired `mcp`
+// server's `run_on_db_thread` used to move a principal across a thread
+// boundary. The result is identical to what forwarding a header used to
+// achieve: tool calls run as exactly what the signed-in user could already
+// do, not a service account. This route itself needs no per-operation
+// authorization check, the same "infrastructure-only" reasoning as
+// `notification_publish`/`workflow_run` in main.generated.rs: the normal
+// request-level auth gate (Auth0 bearer or X-User, checked before `handle()`
+// even runs) is what gates it.
 // </auto-generated>
 #![allow(dead_code)]
 
 use std::io::Read;
 use std::sync::mpsc::{Receiver, Sender};
 
-use common::{Config, Logger};
+use agent::llm_provider::{self, ChatMessage, ProviderEvent, ToolCallRecord, ToolResultRecord};
+use agent::toolkit;
+use common::Config;
+use logic::OpRoleMemberLogic;
 use rouille::{Request, Response, ResponseBody};
 use serde_json::{json, Value};
-
-use crate::llm_provider::{self, ChatMessage, ProviderEvent, ToolCallRecord, ToolResultRecord};
-use crate::mcp_client::{self, ForwardedAuth};
 
 /// A tool-calling round that never ends would stream forever; this caps it,
 /// surfacing an error turn instead of hanging the connection open.
@@ -72,17 +82,21 @@ pub fn chat_message_response(request: &Request) -> Response {
     };
 
     let messages = parse_messages(&body);
-    let auth = ForwardedAuth::from_request(request);
+    // Captured on *this* thread, where main.generated.rs's request handler
+    // already resolved it, and re-applied on the loop thread below -- see
+    // the module doc comment for why this can't just be read fresh there.
+    let identity = OpRoleMemberLogic::current_user();
 
     let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
     std::thread::spawn(move || {
-        if !send_sse_event(&tx, "connected", "{}") {
-            return;
+        OpRoleMemberLogic::set_current_user(Some(&identity));
+        if send_sse_event(&tx, "connected", "{}") {
+            if let Err(message) = run_chat_loop(messages, &tx) {
+                let _ = send_sse_event(&tx, "error", &json!({ "message": message }).to_string());
+            }
+            let _ = send_sse_event(&tx, "done", "{}");
         }
-        if let Err(message) = run_chat_loop(messages, &auth, &tx) {
-            let _ = send_sse_event(&tx, "error", &json!({ "message": message }).to_string());
-        }
-        let _ = send_sse_event(&tx, "done", "{}");
+        OpRoleMemberLogic::set_current_user(None);
     });
 
     Response {
@@ -152,11 +166,12 @@ fn send_sse_event(tx: &Sender<Vec<u8>>, event: &str, data_json: &str) -> bool {
 /// for it. Added after a real exchange where the model reported a change as
 /// successful having just received two straight tool errors for that same
 /// call -- every tool error already carries a specific, actionable message
-/// (see main.generated.rs's `toDomainExpr`), but nothing told the model it
-/// was obligated to relay that to the user rather than paper over it.
+/// (see agent/toolkit.generated.rs's `toDomainExpr`), but nothing told the
+/// model it was obligated to relay that to the user rather than paper over
+/// it.
 const HONESTY_PREAMBLE: &str = "If a tool call's result indicates an error (an isError result, or an explicit error field), the action did not happen: tell the user it failed and what the error said, in plain terms. Never report that an action succeeded unless a tool result actually confirmed it.";
 
-fn run_chat_loop(mut messages: Vec<ChatMessage>, auth: &ForwardedAuth, tx: &Sender<Vec<u8>>) -> Result<(), String> {
+fn run_chat_loop(mut messages: Vec<ChatMessage>, tx: &Sender<Vec<u8>>) -> Result<(), String> {
     let settings = Config::llm_settings().ok_or_else(|| {
         "chat is not configured -- add an \"llm\" section (provider, base_url, model) to ~/.<namespace>.json"
             .to_string()
@@ -167,10 +182,7 @@ fn run_chat_loop(mut messages: Vec<ChatMessage>, auth: &ForwardedAuth, tx: &Send
         format!("{}\n\n{}", HONESTY_PREAMBLE, settings.system_prompt)
     };
     let provider = llm_provider::make_provider(&settings)?;
-    let tools = mcp_client::list_tools(auth).unwrap_or_else(|e| {
-        Logger::warning(format!("chat: mcp tools/list failed, continuing without tools: {}", e));
-        Vec::new()
-    });
+    let tools = toolkit::list_tools();
 
     for _round in 0..MAX_TOOL_ROUNDS {
         let mut assistant_text = String::new();
@@ -202,7 +214,7 @@ fn run_chat_loop(mut messages: Vec<ChatMessage>, auth: &ForwardedAuth, tx: &Send
                 return Ok(());
             }
 
-            let outcome = mcp_client::call_tool(auth, &call.name, call.args.clone());
+            let outcome = toolkit::call_tool(&call.name, call.args.clone());
             let sent = send_sse_event(
                 tx,
                 "tool_result",
