@@ -1854,6 +1854,7 @@ dependencies = [
  "ctrlc",
  "domain",
  "logic",
+ "persist",
  "rouille",
  "script",
  "serde_json",

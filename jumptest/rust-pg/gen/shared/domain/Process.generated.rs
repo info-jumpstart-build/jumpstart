@@ -120,7 +120,7 @@ impl DomainObject for Process {
             
             ColumnInfo::new("name", "Name", "", "", "", "", "varchar"),
             
-            ColumnInfo::new("script_id", "Script", "Script", "", "script", "script", "bigint"),
+            ColumnInfo::new("script_id", "Script", "Script", "enum", "script", "script", "bigint"),
             
             ColumnInfo::new("is_active", "Active", "", "", "", "", "integer"),
             

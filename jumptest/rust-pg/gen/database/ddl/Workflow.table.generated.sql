@@ -9,7 +9,7 @@ CREATE TABLE core.workflow (
 		server_node_id BIGINT ,
 		process_id BIGINT ,
 		exec_status_id BIGINT ,
-		last_start_time TIMESTAMP  not null,
+		last_start_time TIMESTAMP ,
 		last_end_time TIMESTAMP ,
 		schedule_id BIGINT ,
 		on_failure_action_id BIGINT ,

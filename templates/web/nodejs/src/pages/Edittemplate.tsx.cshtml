@@ -41,7 +41,7 @@
     // entirely from the form while creating a new one (there's no id yet).
     // Mirrors the same propInfo.Name.ToLower() == "id" check in
     // web/blazor/Pages/Edittemplate.razor.cshtml.
-    var formFields = new List<(string Key, string Label, string Kind, string FkVar, bool IsGlobal, bool IsId)>();
+    var formFields = new List<(string Key, string Label, string Kind, string FkVar, bool IsGlobal, bool IsId, bool IsNullable)>();
     foreach (var attr in Model.Attributes)
     {
         bool isFk = !string.IsNullOrEmpty(attr.FkObject) && !string.IsNullOrEmpty(attr.FkType) &&
@@ -49,7 +49,7 @@
         string kind = isFk ? "enum" : TypeMapping.ToFormKind(attr.DotNetType);
         string fkVar = isFk ? attr.FkObject.ToLower() : "";
         bool isId = attr.Name.ToLower() == "id";
-        formFields.Add((attr.Name, attr.Label, kind, fkVar, attr.IsGlobal(), isId));
+        formFields.Add((attr.Name, attr.Label, kind, fkVar, attr.IsGlobal(), isId, attr.IsNullable));
     }
 
     // "Real World Key" columns, shown next to "Edit" in the page title --
@@ -183,7 +183,7 @@ import "../styles/editForm.css";
 export interface @(domainObj) {
 @foreach (var attr in Model.Attributes)
 {
-<text>  @(attr.Name): @(TypeMapping.ToTsType(attr.DotNetType));
+<text>  @(attr.Name): @(TypeMapping.ToTsType(attr.DotNetType))@(attr.IsNullable ? " | null" : "");
 </text>
 }
 }
@@ -251,12 +251,13 @@ interface FormField {
   fkVar: string;
   isGlobal: boolean;
   isId: boolean;
+  isNullable: boolean;
 }
 
 const FORM_FIELDS: FormField[] = [
 @foreach (var f in formFields)
 {
-<text>  { key: "@(f.Key)", label: "@(f.Label)", kind: "@(f.Kind)", fkVar: "@(f.FkVar)", isGlobal: @(f.IsGlobal ? "true" : "false"), isId: @(f.IsId ? "true" : "false") },
+<text>  { key: "@(f.Key)", label: "@(f.Label)", kind: "@(f.Kind)", fkVar: "@(f.FkVar)", isGlobal: @(f.IsGlobal ? "true" : "false"), isId: @(f.IsId ? "true" : "false"), isNullable: @(f.IsNullable ? "true" : "false") },
 </text>
 }
 ];
@@ -292,15 +293,32 @@ function formatReadOnlyValue(value: unknown): string {
   return String(value);
 }
 
-function defaultValueForKind(kind: FormField["kind"]): string | number | boolean {
+// `null` for a nullable enum/FK field left unselected -- not `0`. Early on,
+// this defaulted every "enum" field to `0` unconditionally, which is a real
+// row id-shaped value, not an absence: the `<select>` below happened to
+// *display* as "-- Select --" for it too (0 matches no real `<option>`, so
+// the browser just falls back to showing the first one), so the field
+// looked empty while silently carrying 0 all the way into the INSERT --
+// landing in a FK column that doesn't enforce referential integrity, so it
+// never errored, it just left that row's joined display columns (e.g. a
+// status name/image) permanently blank. A nullable field now defaults to
+// (and can be explicitly reset to) `null`, which actually serializes as
+// JSON null -- what an `Option<_>` column on the Rust side expects for
+// "no value," rather than a number that happens to match no real row.
+function defaultValueForKind(kind: FormField["kind"], isNullable: boolean): string | number | boolean | null {
   switch (kind) {
-    case "number":
+    // Only a "enum" (FK/parent) field's 0 is a phantom row reference --
+    // plain "number" fields (e.g. a sort sequence) have no such row to
+    // misreference, so 0 stays a perfectly good default regardless of
+    // nullability.
     case "enum":
+      return isNullable ? null : 0;
+    case "number":
       return 0;
     case "boolean":
       return false;
     default:
-      return "";
+      return isNullable ? null : "";
   }
 }
 
@@ -312,7 +330,7 @@ function createEmpty@(domainObj)(): @(domainObj) {
   // written to avoid a bare angle bracket following an identifier.
   const obj: { [key: string]: unknown } = {};
   for (const field of FORM_FIELDS) {
-    obj[field.key] = defaultValueForKind(field.kind);
+    obj[field.key] = defaultValueForKind(field.kind, field.isNullable);
   }
   return obj as unknown as @(domainObj);
 }
@@ -446,7 +464,7 @@ export default function Edit@(domainObj)() {
     };
   }, [api]);
 
-  function setField(key: string, value: string | number | boolean) {
+  function setField(key: string, value: string | number | boolean | null) {
     setFormData((current) => ({ ...current, [key]: value }));
   }
 
@@ -541,7 +559,9 @@ export default function Edit@(domainObj)() {
                           id={field.key}
                           className="form-control"
                           value={String(values[field.key] ?? "")}
-                          onChange={(e) => setField(field.key, Number(e.target.value) || 0)}
+                          onChange={(e) =>
+                            setField(field.key, e.target.value === "" ? (field.isNullable ? null : 0) : Number(e.target.value))
+                          }
                         >
                           <option value="">-- Select --</option>
                           {(enumOptions[field.key] ?? []).map((opt) => (

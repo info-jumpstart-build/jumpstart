@@ -453,11 +453,13 @@ fn execute_workflow(workflow_id: i64) -> Result<(), String> {
     }
 
     // Mark the workflow Executing and notify.
+    let start_time = Util::now_iso8601();
     let mut wf_obj = base_object_from_value(&wf);
     wf_obj.set("exec_status_id", json!(ExecStatus::Executing as i64));
-    wf_obj.set("last_start_time", json!(Util::now_iso8601()));
+    wf_obj.set("last_start_time", json!(start_time));
     update_object("workflow", workflow_id, &wf_obj)?;
     publish_workflow_change(workflow_id, &wf_obj);
+    exec_log_start(workflow_id, &start_time);
 
     // Load and run the script.
     let script = exec_get("script", script_id)?.ok_or_else(|| "script not found".to_string())?;
@@ -497,10 +499,12 @@ fn execute_workflow(workflow_id: i64) -> Result<(), String> {
     persist_transcript(workflow_id, &sctx.transcript);
 
     // Write the final status back and notify.
+    let end_time = Util::now_iso8601();
     wf_obj.set("exec_status_id", json!(status as i64));
-    wf_obj.set("last_end_time", json!(Util::now_iso8601()));
+    wf_obj.set("last_end_time", json!(end_time));
     update_object("workflow", workflow_id, &wf_obj)?;
     publish_workflow_change(workflow_id, &wf_obj);
+    exec_log_finish(workflow_id, &end_time, status);
 
     Ok(())
 }
@@ -558,6 +562,86 @@ fn persist_transcript(workflow_id: i64, transcript: &[AgentToolCallRecord]) {
             ));
         }
     }
+}
+
+/// Mirrors the .NET port's `WorkflowCoreLogic.OnExecuting`: deactivates any
+/// exec_log row still marked active for this workflow (defensive -- normally
+/// there's at most one, left behind only if a previous run never reached
+/// `exec_log_finish`), then inserts a fresh row recording this run's start.
+/// .NET gets this for free because `WorkflowLogic.update` there is overridden
+/// to fire on every call; this file writes the workflow's own status updates
+/// on the unchecked path (no security principal, no hook pipeline), so
+/// nothing fires that override here -- same reason `publish_workflow_change`
+/// already has to be called by hand instead of relying on a notification
+/// hook. `token` has no real use yet (reserved for a future correlation id);
+/// set to "" to satisfy the column's NOT NULL constraint.
+fn exec_log_start(workflow_id: i64, start_time: &str) {
+    deactivate_exec_log_rows(workflow_id);
+
+    let mut record = BaseObject::new();
+    record.set("token", json!(""));
+    record.set("workflow_id", json!(workflow_id));
+    record.set("start_time", json!(start_time));
+    record.set("exec_status_id", json!(ExecStatus::Executing as i64));
+    let mut ctx = LogicContext::for_record(record);
+    if let Err(e) = object_exec_unchecked("execlog", "put", &mut ctx) {
+        Logger::error(format!("scriptagent: failed to insert exec_log row for workflow {}: {}", workflow_id, e));
+    }
+}
+
+/// Mirrors `WorkflowCoreLogic.OnCompletedOrFailed`: updates the exec_log row
+/// `exec_log_start` created for this run with its final end time and status.
+fn exec_log_finish(workflow_id: i64, end_time: &str, status: ExecStatus) {
+    let Some(log_id) = active_exec_log_id(workflow_id) else {
+        Logger::warning(format!(
+            "scriptagent: no active exec_log row found for workflow {} to finish -- was exec_log_start ever called for this run?",
+            workflow_id
+        ));
+        return;
+    };
+    let mut record = BaseObject::new();
+    record.set("end_time", json!(end_time));
+    record.set("exec_status_id", json!(status as i64));
+    let mut ctx = LogicContext::for_record(record);
+    ctx.set_arg("id", json!(log_id));
+    if let Err(e) = object_exec_unchecked("execlog", "update", &mut ctx) {
+        Logger::error(format!("scriptagent: failed to update exec_log row {} for workflow {}: {}", log_id, workflow_id, e));
+    }
+}
+
+/// Soft-deletes (is_active=0) every exec_log row currently active for this
+/// workflow, via the "delete" method rather than "update" -- the generated
+/// Logic `update()` unconditionally forces `is_active` back to 1 (a normal
+/// save always reactivates a record), so it can't be used to deactivate one.
+fn deactivate_exec_log_rows(workflow_id: i64) {
+    for id in active_exec_log_ids(workflow_id) {
+        let mut ctx = LogicContext::for_id(id);
+        if let Err(e) = object_exec_unchecked("execlog", "delete", &mut ctx) {
+            Logger::error(format!("scriptagent: failed to deactivate stale exec_log row {} for workflow {}: {}", id, workflow_id, e));
+        }
+    }
+}
+
+fn active_exec_log_ids(workflow_id: i64) -> Vec<i64> {
+    let sql = format!("SELECT id FROM core.exec_log WHERE workflow_id = {} AND is_active = 1", workflow_id);
+    match persist::DBPersist::select(&sql, "default") {
+        Ok(rows) => rows.iter().filter_map(|r| r.get("id").and_then(Value::as_i64)).collect(),
+        Err(e) => {
+            Logger::error(format!("scriptagent: failed to query active exec_log rows for workflow {}: {}", workflow_id, e));
+            Vec::new()
+        }
+    }
+}
+
+/// The most recently inserted active exec_log row for this workflow -- the
+/// one `exec_log_start` just created for the run now finishing.
+fn active_exec_log_id(workflow_id: i64) -> Option<i64> {
+    let sql = format!(
+        "SELECT id FROM core.exec_log WHERE workflow_id = {} AND is_active = 1 ORDER BY id DESC LIMIT 1",
+        workflow_id
+    );
+    let rows = persist::DBPersist::select(&sql, "default").ok()?;
+    rows.first()?.get("id")?.as_i64()
 }
 
 // ── registration / status ────────────────────────────────────────────────────

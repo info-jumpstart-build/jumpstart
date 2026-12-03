@@ -74,7 +74,7 @@
 ,core,workflow,,,server_node_id,Agent,enum,server_node,,6,NULL,0,YES,BIGINT,bigint,NULL,NULL,19,10,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,,0
 ,core,workflow,,,process_id,Process,enum,process,,7,NULL,0,YES,BIGINT,bigint,NULL,NULL,19,10,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,,0
 ,core,workflow,,,exec_status_id,Status,enum,exec_status,,8,NULL,0,YES,BIGINT,bigint,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,,0
-,core,workflow,,,last_start_time,Last Start Time,,,,9,NULL,0,NO,TIMESTAMP,datetime,NULL,NULL,NULL,NULL,NULL,3,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,,0
+,core,workflow,,,last_start_time,Last Start Time,,,,9,NULL,0,YES,TIMESTAMP,datetime,NULL,NULL,NULL,NULL,NULL,3,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,,0
 ,core,workflow,,,last_end_time,LastEnd Time,,,,10,NULL,0,YES,TIMESTAMP,datetime,NULL,NULL,NULL,NULL,NULL,3,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,,0
 ,core,workflow,,,schedule_id,Schedule,enum,schedule,,11,NULL,0,YES,BIGINT,bigint,NULL,NULL,19,10,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,,0
 ,core,workflow,,,on_failure_action_id,On Failure,enum,on_failure,,12,NULL,0,YES,BIGINT,bigint,NULL,NULL,19,10,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,,0
