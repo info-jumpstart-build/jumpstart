@@ -193,6 +193,7 @@ INSERT INTO [core].[exec_status] ([id], [txn_id], [name], [image], [is_active], 
 INSERT INTO [core].[script_type] ([id], [txn_id], [name], [is_active], [last_updated], [created_by], [last_updated_by]) VALUES (1, 1, 'CSharp', 1, GETDATE(), SYSTEM_USER, SYSTEM_USER);
 INSERT INTO [core].[script_type] ([id], [txn_id], [name], [is_active], [last_updated], [created_by], [last_updated_by]) VALUES (2, 2, 'PowerShell', 1, GETDATE(), SYSTEM_USER, SYSTEM_USER);
 INSERT INTO [core].[script_type] ([id], [txn_id], [name], [is_active], [last_updated], [created_by], [last_updated_by]) VALUES (3, 3, 'Python', 1, GETDATE(), SYSTEM_USER, SYSTEM_USER);
+INSERT INTO [core].[script_type] ([id], [txn_id], [name], [is_active], [last_updated], [created_by], [last_updated_by]) VALUES (4, 4, 'Agent', 1, GETDATE(), SYSTEM_USER, SYSTEM_USER);
 
 -- Insert AgentLogic method operations
 DECLARE @@operation_id BIGINT;

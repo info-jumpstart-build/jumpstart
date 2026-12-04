@@ -12,13 +12,16 @@ pub mod script_context;
 pub mod i_script_provider;
 #[path = "rhai_provider.core.rs"]
 pub mod rhai_provider;
+#[path = "agent_provider.core.rs"]
+pub mod agent_provider;
 #[path = "script_provider_factory.core.rs"]
 pub mod script_provider_factory;
 #[path = "script_host.core.rs"]
 pub mod script_host;
 
+pub use agent_provider::AgentProvider;
 pub use i_script_provider::{ScriptError, ScriptProvider};
 pub use rhai_provider::RhaiProvider;
-pub use script_context::ScriptContext;
+pub use script_context::{AgentToolCallRecord, ScriptContext};
 pub use script_host::ScriptHost;
 pub use script_provider_factory::ScriptProviderFactory;

@@ -19,7 +19,16 @@ pub fn insert<T: DomainObject>(obj: &mut T, connection_name: &str) -> Result<i64
 }
 
 pub fn update<T: DomainObject>(obj: &mut T, connection_name: &str) -> Result<(), PersistError> {
-    obj.base_mut().set("is_active", Value::from(1));
+    // Deliberately does NOT force is_active=1 here: the row must carry
+    // whatever is_active the caller already set on obj -- Logic::update()
+    // sets it to 1 (a normal save keeps the record active), Logic::delete()
+    // sets it to 0 (soft delete). Forcing it to 1 unconditionally used to
+    // silently undo delete()'s is_active=0 for every non-audited object
+    // (workflow, exec_log, ...), making the Edit page's Delete button -- and
+    // scriptagent's own exec_log bookkeeping -- appear to do nothing. See the
+    // identical fix (and its longer explanation) in db_persist_audit.core.rs's
+    // update(), which this strategy never received when that bug was fixed
+    // there.
     obj.base_mut().set("last_updated", json_now());
     obj.base_mut().set("last_updated_by", Value::String(user_name()));
 

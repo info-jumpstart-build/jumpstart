@@ -12,6 +12,16 @@ Node web project files,model,web/nodejs/web.cmd.cshtml,./bin,TRUE
 Node web public assets,model,web/nodejs/public/config.json.cshtml,./usr/web/public,FALSE
 Node web public assets,model,web/nodejs/public/css/app.css,./gen/web/public/css,FALSE
 Node web public assets,model,web/nodejs/public/favicon.png,./gen/web/public,FALSE
+Node web public assets,model,web/nodejs/public/images/exec-status-1.png,./gen/web/public/images,FALSE
+Node web public assets,model,web/nodejs/public/images/exec-status-2.png,./gen/web/public/images,FALSE
+Node web public assets,model,web/nodejs/public/images/exec-status-3.png,./gen/web/public/images,FALSE
+Node web public assets,model,web/nodejs/public/images/exec-status-4.png,./gen/web/public/images,FALSE
+Node web public assets,model,web/nodejs/public/images/exec-status-5.png,./gen/web/public/images,FALSE
+Node web public assets,model,web/nodejs/public/images/exec-status-6.png,./gen/web/public/images,FALSE
+Node web public assets,model,web/nodejs/public/images/exec-status-7.png,./gen/web/public/images,FALSE
+Node web public assets,model,web/nodejs/public/images/exec-status-8.png,./gen/web/public/images,FALSE
+Node web public assets,model,web/nodejs/public/images/exec-status-9.png,./gen/web/public/images,FALSE
+Node web public assets,model,web/nodejs/public/images/exec-states.png,./gen/web/public/images,FALSE
 Node web public assets,model,web/nodejs/public/lib/bootstrap/dist/css/bootstrap.min.css,./gen/web/public/lib/bootstrap/dist/css,FALSE
 Node web public assets,model,web/nodejs/public/lib/bootstrap/dist/js/bootstrap.bundle.min.js,./gen/web/public/lib/bootstrap/dist/js,FALSE
 Node web app shell,model,web/nodejs/src/main.tsx.cshtml,./gen/web/src,TRUE

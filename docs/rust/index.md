@@ -23,9 +23,9 @@ Generated output is a Cargo workspace of path-dependent crates, layered lowest t
 | `domain` | `gen/shared/domain` | `shared/domain` | One struct per table with typed accessors, plus `View`/`History` wrappers and the core enums (`Workflow`, `Execution`, `Script`, `ServerNode`) |
 | `persist` | `gen/shared/persist` | `shared/persist` | `DBPersist` (`select`/`get`/`insert`/`update`/`put`/`exec_cmd`/named-query cache), audited / basic / import strategies, the `postgres`-backed `DbConnection` |
 | `logic` | `gen/shared/logic` | `shared/logic` | The dispatch model and interception (`LogicExec`, `LogicDispatch`, `LogicContext`, the hook registry), authorization, notifications |
-| `script` | `gen/shared/script` | script host in `common` | `ScriptHost` running database-stored scripts on the **Rhai** engine |
+| `script` | `gen/shared/script` | script host in `common` | `ScriptHost` running database-stored scripts on the **Rhai** engine, plus the LLM `AgentProvider` for `script_type` `Agent` |
+| `agent` | `gen/shared/agent` | -- (Rust only) | Provider-agnostic LLM client + the domain model as in-process "tools" (`object_exec` calls, no network hop) -- linked directly into `api` and `script` |
 | `api`, `scheduler`, `scriptagent` | `gen/server/*` | `server/*` | The three servers (rouille REST / cron dispatch / script execution) |
-| `mcp` | `gen/server/mcp` | -- (Rust only) | MCP server: domain model as tools (`rmcp`), stdio + streamable-HTTP/SSE |
 | `test-*` | `gen/test/*` | `test/*` | Test harnesses |
 | `import`, `export` | `gen/tools/*` | `tools/*` | CSV data tools |
 
@@ -109,6 +109,5 @@ Each generated crate is an ordinary Cargo crate with a `makefile` wrapping `carg
 
 - [Logic & the dispatch model](logic-dispatch.md) — how interception, authorization, and the hook pipeline work, and how to extend the model from `usr/` code.
 - [Scripting with Rhai](scripting.md) — running database-stored scripts in process, the capabilities exposed to them, and sample calls.
-- [MCP Server](mcp-server.md) — the domain model as MCP tools, transports, and authentication.
-- [Chat Agent](llm-chat.md) — the provider-agnostic LLM chat route on `api`, and the React sidebar it backs.
+- [Chat Agent](llm-chat.md) — the provider-agnostic LLM chat route on `api`, the in-process tool catalog it and `scriptagent` share, and the React sidebar it backs.
 - [Operations Notes](../operations.md) — Rust-specific build/run gotchas (code signing, launchers, ports).

@@ -7,6 +7,9 @@ pub enum ScriptType {
     CSharp = 1,
     PowerShell = 2,
     Python = 3,
+    /// Runs the script's `source` as an LLM agent's goal/system prompt
+    /// rather than code -- see `script::agent_provider::AgentProvider`.
+    Agent = 4,
 }
 
 impl ScriptType {
@@ -15,6 +18,7 @@ impl ScriptType {
             ScriptType::CSharp => "CSharp",
             ScriptType::PowerShell => "PowerShell",
             ScriptType::Python => "Python",
+            ScriptType::Agent => "Agent",
         }
     }
 
@@ -23,6 +27,7 @@ impl ScriptType {
             "csharp" => Some(ScriptType::CSharp),
             "powershell" => Some(ScriptType::PowerShell),
             "python" => Some(ScriptType::Python),
+            "agent" => Some(ScriptType::Agent),
             _ => None,
         }
     }
@@ -32,6 +37,7 @@ impl ScriptType {
             1 => Some(ScriptType::CSharp),
             2 => Some(ScriptType::PowerShell),
             3 => Some(ScriptType::Python),
+            4 => Some(ScriptType::Agent),
             _ => None,
         }
     }

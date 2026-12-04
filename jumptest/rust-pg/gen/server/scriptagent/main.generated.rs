@@ -8,20 +8,32 @@
 //     `POST /api/scriptagent/execute`, which queues a workflow id for the
 //     background execution thread.
 //
-// The execution thread runs `execute_workflow`: load the workflow -> its process
-// -> its script, run the script through the shared `script` crate's ScriptHost
-// (Rhai), then write the workflow's exec_status back and publish a notification
-// so the web UI updates live. Internal reads/writes use the unchecked logic path
-// (logic::object_exec_unchecked) because the agent runs as a trusted process with
-// no security principal.
+// `execute_workflow` loads the workflow -> its process -> its script, then
+// runs it through the shared `script` crate's `ScriptHost`, which picks a
+// `ScriptProvider` by the script's type: Rhai for ordinary scripts, or
+// `AgentProvider` (an LLM agent loop over the domain model's tools) for
+// `ScriptType::Agent` -- see docs/rust/scripting.md. Plain scripts and agent
+// scripts run on two separate queues/thread-pools (`workflow_queue`/
+// `start_execution_thread` vs `agent_queue`/`start_agent_workers`), since an
+// LLM round-trip can take far longer than a Rhai script and shouldn't block
+// other scheduled work behind it. This file's own bookkeeping writes
+// (exec_status, etc.) use the unchecked logic path (logic::object_exec_unchecked)
+// because scriptagent itself is a trusted process with no security
+// principal -- but an Agent script's own tool calls, made through
+// `AgentProvider` -> the shared `agent` crate's in-process toolkit, run
+// authorized exactly as whatever OS account this process happens to run
+// under (see logic::op_role_member_logic's `auth_os_user`). Running one
+// scriptagent instance per least-privilege identity, each pinned specific
+// workflows via `workflow.server_node_id`, is how an autonomous agent's
+// grants get scoped -- see docs/rust/scripting.md.
 //
 // Inbound requests (from the Scheduler) are gated by an Auth0 M2M bearer
 // token against this service's own "scriptagent" audience (see common::auth0
 // and docs/auth0-m2m.md); if `~/.<namespace>.json` has no "scriptagent"
 // audience configured, Auth0 is treated as unconfigured and every request is
 // allowed through unauthenticated (matching the .NET fallback for local
-// development). The ScriptAgent never calls another service, so it has no
-// outbound M2M client of its own -- see docs/auth0-m2m.md.
+// development). ScriptAgent calls no other service over M2M; an Agent
+// script's tool calls are in-process, not a network call to another service.
 // </auto-generated>
 #![allow(dead_code)]
 #![allow(clippy::all)]
@@ -35,11 +47,12 @@ use std::time::Duration;
 
 use common::{auth0, BaseObject, LogLevel, Logger, SessionInfo, Util};
 use domain::execution_core::ExecStatus;
+use domain::script_core::ScriptType;
 use domain::server_node_core::{ServerNodeStatus, ServerNodeType};
 use domain::workflow_core::WorkflowType;
 use logic::{object_exec_unchecked, LogicContext, ServerNodeLogic};
 use rouille::{Request, Response};
-use script::{ScriptContext, ScriptHost};
+use script::{AgentToolCallRecord, ScriptContext, ScriptHost};
 use serde_json::{json, Value};
 
 const START_PORT: u16 = 5100;
@@ -49,18 +62,30 @@ const END_PORT: u16 = 5200;
 static THIS_NODE_ID: AtomicI64 = AtomicI64::new(0);
 /// Ensures only one execution thread is ever started.
 static EXEC_THREAD_RUNNING: AtomicBool = AtomicBool::new(false);
+/// Ensures the agent worker pool is only ever started once.
+static AGENT_WORKERS_STARTED: AtomicBool = AtomicBool::new(false);
+/// A tool-calling LLM round-trip can take seconds to minutes, unlike a Rhai
+/// script; routing `ScriptType::Agent` workflows to their own small pool
+/// keeps one slow agent run from blocking every other scheduled script
+/// queued behind it on the single plain-script thread. The deployment
+/// convention is one process per scriptagent instance (one identity -- see
+/// docs/rust/scripting.md), so in practice this pool absorbs overlapping
+/// *runs of that same process* (a slow run still executing when the next
+/// scheduled fire comes in), not several different processes at once.
+const AGENT_WORKER_POOL_SIZE: usize = 3;
 
 fn main() {
     init_logging();
 
-    let port = match resolve_port("scriptagent", START_PORT, END_PORT) {
+    let host = bind_host();
+    let port = match resolve_port(&host, "scriptagent", START_PORT, END_PORT) {
         Some(p) => p,
         None => {
             Logger::error(format!("No available port in range {}-{}", START_PORT, END_PORT));
             std::process::exit(1);
         }
     };
-    let addr = format!("0.0.0.0:{}", port);
+    let addr = format!("{}:{}", host, port);
     println!("ScriptAgent listening on http://{}", addr);
     Logger::info(format!("ScriptAgent listening on http://{}", addr));
 
@@ -69,7 +94,8 @@ fn main() {
 
     // Self-register as an Agent node (on its own thread so a slow DB never blocks
     // startup), and start the background execution thread.
-    std::thread::spawn(move || register_script_agent(port));
+    let reg_host = host.clone();
+    std::thread::spawn(move || register_script_agent(&reg_host, port));
     start_execution_thread();
 
     rouille::start_server(addr, move |request| {
@@ -97,8 +123,43 @@ fn main() {
 
 // ── infrastructure (mirrors the API server) ─────────────────────────────────
 
-fn find_port(start: u16, end: u16) -> Option<u16> {
-    (start..=end).find(|&p| TcpListener::bind(("0.0.0.0", p)).is_ok())
+/// Address to listen on. Unlike `mcp` (retired) or `api`, this can't default
+/// to loopback-only when unauthenticated: a scriptagent instance's one
+/// legitimate caller, the Scheduler, is explicitly meant to be able to run
+/// on a *different* machine from any given instance -- that's the whole
+/// point of deploying several least-privilege instances across one or more
+/// hosts (see docs/rust/scripting.md). Binding loopback by default would
+/// silently strand any instance whose Scheduler isn't co-located. So this
+/// binds `0.0.0.0` by default regardless of Auth0 configuration, same as
+/// always; `servers.scriptagent.host` in ~/.<namespace>.json can still pin a
+/// specific co-located instance to loopback if you want that. A scriptagent
+/// instance identifies tool calls purely by the OS account it runs as (see
+/// logic::op_role_member_logic's `auth_os_user`), not by anything in the
+/// request, so this binding choice doesn't affect *whose identity* a call
+/// runs under -- only whether an unauthenticated instance's fixed identity
+/// can be made to run an arbitrary workflow by anything that can reach the
+/// port. With no "scriptagent" Auth0 audience configured, every request is
+/// accepted unauthenticated (see `main`'s M2M gate below) -- the mitigation
+/// there is a real M2M audience, not network topology, since the network
+/// boundary legitimately has to be crossed here.
+fn bind_host() -> String {
+    if let Some(h) = common::Config::server_host("scriptagent") {
+        return h;
+    }
+    let authenticated = !matches!(
+        auth0::authenticate_inbound("scriptagent", None),
+        auth0::AuthOutcome::Unconfigured
+    );
+    if !authenticated {
+        Logger::warning(
+            "ScriptAgent: no Auth0 \"scriptagent\" audience configured -- any caller that can reach this port can dispatch workflows to it. Fine for same-host/trusted-network development; configure the \"scriptagent\" audience before exposing this instance more broadly.".to_string(),
+        );
+    }
+    "0.0.0.0".to_string()
+}
+
+fn find_port(host: &str, start: u16, end: u16) -> Option<u16> {
+    (start..=end).find(|&p| TcpListener::bind((host, p)).is_ok())
 }
 
 /// Resolve the port to bind: the fixed port from the `servers.<service>`
@@ -109,10 +170,10 @@ fn find_port(start: u16, end: u16) -> Option<u16> {
 /// forward from that port instead, so a mismatch between this port and
 /// wherever clients expect the server is visible in the log rather than
 /// discovered later as "nothing updates".
-fn resolve_port(service: &str, default_start: u16, default_end: u16) -> Option<u16> {
+fn resolve_port(host: &str, service: &str, default_start: u16, default_end: u16) -> Option<u16> {
     match common::Config::server_port(service) {
         Some(configured) => {
-            if TcpListener::bind(("0.0.0.0", configured)).is_ok() {
+            if TcpListener::bind((host, configured)).is_ok() {
                 Some(configured)
             } else {
                 Logger::warning(format!(
@@ -123,11 +184,11 @@ fn resolve_port(service: &str, default_start: u16, default_end: u16) -> Option<u
                     service, configured, service, configured
                 ));
                 let scan_width = default_end.saturating_sub(default_start);
-                find_port(configured, configured.saturating_add(scan_width))
-                    .or_else(|| find_port(default_start, default_end))
+                find_port(host, configured, configured.saturating_add(scan_width))
+                    .or_else(|| find_port(host, default_start, default_end))
             }
         }
-        None => find_port(default_start, default_end),
+        None => find_port(host, default_start, default_end),
     }
 }
 
@@ -280,13 +341,46 @@ fn workflow_queue() -> &'static Mutex<VecDeque<i64>> {
     Q.get_or_init(|| Mutex::new(VecDeque::new()))
 }
 
-fn agent_execute(workflow_id: i64) {
-    Logger::info(format!("scriptagent: execute requested for workflow {}", workflow_id));
-    workflow_queue().lock().unwrap().push_back(workflow_id);
-    start_execution_thread();
+/// Separate from `workflow_queue` so an agent run never waits behind (or
+/// blocks) a plain Rhai script, and vice versa.
+fn agent_queue() -> &'static Mutex<VecDeque<i64>> {
+    static Q: OnceLock<Mutex<VecDeque<i64>>> = OnceLock::new();
+    Q.get_or_init(|| Mutex::new(VecDeque::new()))
 }
 
-/// Start the single background thread that drains the workflow queue. Idempotent.
+fn agent_execute(workflow_id: i64) {
+    Logger::info(format!("scriptagent: execute requested for workflow {}", workflow_id));
+    if is_agent_workflow(workflow_id) {
+        agent_queue().lock().unwrap().push_back(workflow_id);
+        start_agent_workers();
+    } else {
+        workflow_queue().lock().unwrap().push_back(workflow_id);
+        start_execution_thread();
+    }
+}
+
+/// Peeks the workflow's script type to decide which queue it belongs on.
+/// Re-fetched again inside `execute_workflow` itself -- a little duplicate
+/// reading, traded for not having to change the queue's item type just to
+/// carry the already-loaded chain along with it. Any lookup failure (not
+/// found, wrong workflow type, no script) routes to the plain queue, where
+/// `execute_workflow`'s own, authoritative lookup will fail the workflow
+/// with a clear error instead of silently misrouting it.
+fn is_agent_workflow(workflow_id: i64) -> bool {
+    let Ok(Some(wf)) = exec_get("workflow", workflow_id) else { return false };
+    if jval_i64(&wf, "workflow_type_id") != WorkflowType::Process as i64 {
+        return false;
+    }
+    let Ok(Some(process)) = exec_get("process", jval_i64(&wf, "process_id")) else { return false };
+    let script_id = jval_i64(&process, "script_id");
+    if script_id == 0 {
+        return false;
+    }
+    let Ok(Some(script)) = exec_get("script", script_id) else { return false };
+    jval_i64(&script, "script_type_id") == ScriptType::Agent as i64
+}
+
+/// Start the single background thread that drains the plain-script queue. Idempotent.
 fn start_execution_thread() {
     if EXEC_THREAD_RUNNING.swap(true, Ordering::SeqCst) {
         return; // already running
@@ -312,6 +406,38 @@ fn start_execution_thread() {
     });
 }
 
+/// Start the small fixed pool of background threads that drain the agent
+/// queue. Idempotent. Each thread sets/clears its own job's identity (inside
+/// `execute_workflow` -> `ScriptHost::invoke` -> `AgentProvider`) on itself
+/// alone, so concurrent agent runs can never bleed principals into each
+/// other -- `OpRoleMemberLogic`'s current-user state is a thread-local.
+fn start_agent_workers() {
+    if AGENT_WORKERS_STARTED.swap(true, Ordering::SeqCst) {
+        return; // already running
+    }
+    for _ in 0..AGENT_WORKER_POOL_SIZE {
+        std::thread::spawn(|| {
+            Logger::info("scriptagent: agent worker thread started");
+            loop {
+                let next = agent_queue().lock().unwrap().pop_front();
+                match next {
+                    Some(workflow_id) => {
+                        Logger::info(format!("scriptagent: processing agent workflow {}", workflow_id));
+                        update_agent_status(ServerNodeStatus::Busy);
+                        if let Err(e) = execute_workflow(workflow_id) {
+                            Logger::error(format!("scriptagent: agent workflow {} failed: {}", workflow_id, e));
+                        } else {
+                            Logger::info(format!("scriptagent: completed agent workflow {}", workflow_id));
+                        }
+                        update_agent_status(ServerNodeStatus::Online);
+                    }
+                    None => std::thread::sleep(Duration::from_millis(100)),
+                }
+            }
+        });
+    }
+}
+
 /// Run one workflow's script (mirrors .NET ScriptAgentLogic.ExecuteWorkflow).
 fn execute_workflow(workflow_id: i64) -> Result<(), String> {
     let wf = exec_get("workflow", workflow_id)?.ok_or_else(|| "workflow not found".to_string())?;
@@ -327,11 +453,13 @@ fn execute_workflow(workflow_id: i64) -> Result<(), String> {
     }
 
     // Mark the workflow Executing and notify.
+    let start_time = Util::now_iso8601();
     let mut wf_obj = base_object_from_value(&wf);
     wf_obj.set("exec_status_id", json!(ExecStatus::Executing as i64));
-    wf_obj.set("last_start_time", json!(Util::now_iso8601()));
+    wf_obj.set("last_start_time", json!(start_time));
     update_object("workflow", workflow_id, &wf_obj)?;
     publish_workflow_change(workflow_id, &wf_obj);
+    exec_log_start(workflow_id, &start_time);
 
     // Load and run the script.
     let script = exec_get("script", script_id)?.ok_or_else(|| "script not found".to_string())?;
@@ -339,6 +467,14 @@ fn execute_workflow(workflow_id: i64) -> Result<(), String> {
     let mut sctx = ScriptContext::with_transaction(base_object_from_value(&wf));
 
     let status = match ScriptHost::invoke(&mut sctx, &script_obj) {
+        Ok(()) if sctx.escalation_reason.is_some() => {
+            Logger::info(format!(
+                "scriptagent: workflow {} suspended, awaiting human approval: {}",
+                workflow_id,
+                sctx.escalation_reason.as_deref().unwrap_or("")
+            ));
+            ExecStatus::Suspended
+        }
         Ok(()) => {
             if sctx.ret_code != 0 {
                 Logger::error(format!("scriptagent: script returned code {}", sctx.ret_code));
@@ -356,11 +492,19 @@ fn execute_workflow(workflow_id: i64) -> Result<(), String> {
         }
     };
 
+    // Persist the agent's tool-call transcript, if any (an Agent script's
+    // `AgentProvider` populates this; a plain Rhai script leaves it empty).
+    // Written regardless of outcome -- a failed or suspended run's partial
+    // transcript is exactly what a human reviewing it needs to see.
+    persist_transcript(workflow_id, &sctx.transcript);
+
     // Write the final status back and notify.
+    let end_time = Util::now_iso8601();
     wf_obj.set("exec_status_id", json!(status as i64));
-    wf_obj.set("last_end_time", json!(Util::now_iso8601()));
+    wf_obj.set("last_end_time", json!(end_time));
     update_object("workflow", workflow_id, &wf_obj)?;
     publish_workflow_change(workflow_id, &wf_obj);
+    exec_log_finish(workflow_id, &end_time, status);
 
     Ok(())
 }
@@ -372,14 +516,163 @@ fn publish_workflow_change(workflow_id: i64, wf_obj: &BaseObject) {
     logic::notification::publish("Workflow", workflow_id, wf_obj.to_json());
 }
 
+/// `core.agent_tool_call.args_json`/`result_json` are VARCHAR(4096) -- the
+/// largest text column this generator's DDL vocabulary uses elsewhere, not
+/// an unbounded TEXT type -- so a large tool result is truncated rather than
+/// failing the whole run over it. Truncates on a UTF-8 char boundary.
+const MAX_TRANSCRIPT_FIELD_LEN: usize = 4096;
+
+fn truncate_json(v: &Value) -> String {
+    let s = v.to_string();
+    if s.len() <= MAX_TRANSCRIPT_FIELD_LEN {
+        return s;
+    }
+    let marker = "...<truncated>";
+    let mut end = MAX_TRANSCRIPT_FIELD_LEN.saturating_sub(marker.len()).min(s.len());
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{}", &s[..end], marker)
+}
+
+/// Persist one `core.agent_tool_call` row per transcript entry, via the same
+/// unchecked path this file already uses for its own bookkeeping writes
+/// (scriptagent has no security principal of its own -- only the *script's*
+/// tool calls, inside `AgentProvider`, run under whatever identity this
+/// process resolves to). Written for every outcome -- a failed or suspended
+/// run's partial transcript is exactly what a human reviewing it needs.
+fn persist_transcript(workflow_id: i64, transcript: &[AgentToolCallRecord]) {
+    for entry in transcript {
+        let mut record = BaseObject::new();
+        record.set("workflow_id", json!(workflow_id));
+        record.set("seq", json!(entry.seq));
+        record.set("tool_name", json!(entry.tool_name));
+        record.set("args_json", json!(truncate_json(&entry.args)));
+        record.set(
+            "result_json",
+            json!(entry.result.as_ref().map(truncate_json).unwrap_or_default()),
+        );
+        record.set("is_error", json!(if entry.is_error { 1 } else { 0 }));
+        record.set("called_at", json!(entry.called_at));
+        let mut ctx = LogicContext::for_record(record);
+        // "insert", not "put": `put` upserts by this object's RWK (natural
+        // key) columns, not by id -- right for an LLM-driven create_<obj>
+        // tool where re-"creating" the same named record shouldn't duplicate
+        // it, but wrong here, where every call is its own row regardless of
+        // whether an earlier row happens to share the same tool_name. Using
+        // "put" here silently collapsed every call to a given tool, across
+        // every run, onto one row -- confirmed live: 15 runs of the same
+        // workflow left only 8 agent_tool_call rows (one per distinct tool
+        // name) instead of ~100+.
+        if let Err(e) = object_exec_unchecked("agenttoolcall", "insert", &mut ctx) {
+            Logger::error(format!(
+                "scriptagent: failed to persist tool-call transcript row for workflow {}: {}",
+                workflow_id, e
+            ));
+        }
+    }
+}
+
+/// Mirrors the .NET port's `WorkflowCoreLogic.OnExecuting`: deactivates any
+/// exec_log row still marked active for this workflow (defensive -- normally
+/// there's at most one, left behind only if a previous run never reached
+/// `exec_log_finish`), then inserts a fresh row recording this run's start.
+/// .NET gets this for free because `WorkflowLogic.update` there is overridden
+/// to fire on every call; this file writes the workflow's own status updates
+/// on the unchecked path (no security principal, no hook pipeline), so
+/// nothing fires that override here -- same reason `publish_workflow_change`
+/// already has to be called by hand instead of relying on a notification
+/// hook. `token` has no real use yet (reserved for a future correlation id);
+/// set to "" to satisfy the column's NOT NULL constraint.
+fn exec_log_start(workflow_id: i64, start_time: &str) {
+    deactivate_exec_log_rows(workflow_id);
+
+    let mut record = BaseObject::new();
+    record.set("token", json!(""));
+    record.set("workflow_id", json!(workflow_id));
+    record.set("start_time", json!(start_time));
+    record.set("exec_status_id", json!(ExecStatus::Executing as i64));
+    let mut ctx = LogicContext::for_record(record);
+    // "insert", not "put" -- see the identical note in `persist_transcript`.
+    // `exec_log.token` is RWK=1 in core.csv and every row here sets it to the
+    // same "" placeholder, so `put`'s upsert-by-RWK lookup would have matched
+    // *any* still-active exec_log row with an empty token, including one
+    // left behind by a completely different, still-running workflow -- not
+    // just failing to append a new row, but at risk of corrupting another
+    // workflow's row.
+    if let Err(e) = object_exec_unchecked("execlog", "insert", &mut ctx) {
+        Logger::error(format!("scriptagent: failed to insert exec_log row for workflow {}: {}", workflow_id, e));
+    }
+}
+
+/// Mirrors `WorkflowCoreLogic.OnCompletedOrFailed`: updates the exec_log row
+/// `exec_log_start` created for this run with its final end time and status.
+fn exec_log_finish(workflow_id: i64, end_time: &str, status: ExecStatus) {
+    let Some(log_id) = active_exec_log_id(workflow_id) else {
+        Logger::warning(format!(
+            "scriptagent: no active exec_log row found for workflow {} to finish -- was exec_log_start ever called for this run?",
+            workflow_id
+        ));
+        return;
+    };
+    let mut record = BaseObject::new();
+    record.set("end_time", json!(end_time));
+    record.set("exec_status_id", json!(status as i64));
+    let mut ctx = LogicContext::for_record(record);
+    ctx.set_arg("id", json!(log_id));
+    if let Err(e) = object_exec_unchecked("execlog", "update", &mut ctx) {
+        Logger::error(format!("scriptagent: failed to update exec_log row {} for workflow {}: {}", log_id, workflow_id, e));
+    }
+}
+
+/// Soft-deletes (is_active=0) every exec_log row currently active for this
+/// workflow, via the "delete" method rather than "update" -- the generated
+/// Logic `update()` unconditionally forces `is_active` back to 1 (a normal
+/// save always reactivates a record), so it can't be used to deactivate one.
+fn deactivate_exec_log_rows(workflow_id: i64) {
+    for id in active_exec_log_ids(workflow_id) {
+        let mut ctx = LogicContext::for_id(id);
+        if let Err(e) = object_exec_unchecked("execlog", "delete", &mut ctx) {
+            Logger::error(format!("scriptagent: failed to deactivate stale exec_log row {} for workflow {}: {}", id, workflow_id, e));
+        }
+    }
+}
+
+fn active_exec_log_ids(workflow_id: i64) -> Vec<i64> {
+    let sql = format!("SELECT id FROM core.exec_log WHERE workflow_id = {} AND is_active = 1", workflow_id);
+    match persist::DBPersist::select(&sql, "default") {
+        Ok(rows) => rows.iter().filter_map(|r| r.get("id").and_then(Value::as_i64)).collect(),
+        Err(e) => {
+            Logger::error(format!("scriptagent: failed to query active exec_log rows for workflow {}: {}", workflow_id, e));
+            Vec::new()
+        }
+    }
+}
+
+/// The most recently inserted active exec_log row for this workflow -- the
+/// one `exec_log_start` just created for the run now finishing.
+fn active_exec_log_id(workflow_id: i64) -> Option<i64> {
+    let sql = format!(
+        "SELECT id FROM core.exec_log WHERE workflow_id = {} AND is_active = 1 ORDER BY id DESC LIMIT 1",
+        workflow_id
+    );
+    let rows = persist::DBPersist::select(&sql, "default").ok()?;
+    rows.first()?.get("id")?.as_i64()
+}
+
 // ── registration / status ────────────────────────────────────────────────────
 
-fn register_script_agent(port: u16) {
+fn register_script_agent(host: &str, port: u16) {
     Util::populate_session_info();
 
     let computer_name = SessionInfo::get_value("ComputerName", Some("unknown")).unwrap_or_default();
-    let ip_address = "0.0.0.0".to_string();
-    let url = format!("http://{}:{}", computer_name, port);
+    let ip_address = host.to_string();
+    // A loopback-only instance is reachable only as localhost (see `bind_host`).
+    let url = if host == "127.0.0.1" {
+        format!("http://localhost:{}", port)
+    } else {
+        format!("http://{}:{}", computer_name, port)
+    };
     let username = SessionInfo::get_value("UserName", Some("")).unwrap_or_default();
     let user_domain = SessionInfo::get_value("UserDomain", Some("")).unwrap_or_default();
     let os_name = SessionInfo::get_value("OSName", Some("")).unwrap_or_default();
@@ -478,3 +771,4 @@ fn base_object_from_value(value: &Value) -> BaseObject {
 fn jval_i64(value: &Value, key: &str) -> i64 {
     value.get(key).and_then(|v| v.as_i64()).unwrap_or(0)
 }
+

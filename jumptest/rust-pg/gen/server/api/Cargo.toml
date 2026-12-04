@@ -14,11 +14,13 @@ common = { path = "../../shared/common" }
 domain = { path = "../../shared/domain" }
 logic = { path = "../../shared/logic" }
 persist = { path = "../../shared/persist" }
+# Provider-agnostic LLM client + in-process domain-model toolkit for the chat
+# agent route (see chat.generated.rs and agent/lib.rs's own doc comments).
+agent = { path = "../../shared/agent" }
 rouille = "3"
 serde_json = "1"
-# Outbound calls to the Scheduler (workflow_run), the mcp server
-# (mcp_client), and the chat LLM provider (llm_provider) -- M2M bearer token
+# Outbound calls to the Scheduler (workflow_run) -- M2M bearer token
 # attachment and JWT validation of inbound requests both live in
 # common::auth0. The "json" feature gives send_json/into_json on requests
-# and responses, used by all three.
+# and responses.
 ureq = { version = "2", features = ["json"] }

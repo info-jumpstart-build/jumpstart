@@ -15,3 +15,7 @@ domain = { path = "../domain" }
 persist = { path = "../persist" }
 serde_json = "1"
 ureq = "2"
+# Real OS-identity lookup (getuid/getpwuid_r) in op_role_member_logic.core.rs,
+# Unix only -- see that file's `auth_os_user`.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

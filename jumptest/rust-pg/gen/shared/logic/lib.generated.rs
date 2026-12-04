@@ -295,3 +295,9 @@ pub mod exec_log_logic {
 }
 pub use exec_log_logic::*;
     
+pub mod agent_tool_call_logic {
+    include!("AgentToolCallLogic.generated.rs");
+    include!("../../../usr/shared/logic/AgentToolCallLogic.user.rs");
+}
+pub use agent_tool_call_logic::*;
+    

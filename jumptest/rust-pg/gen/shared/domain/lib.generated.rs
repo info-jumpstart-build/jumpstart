@@ -263,6 +263,13 @@ pub mod exec_log {
 }
 pub use exec_log::*;
     
+pub mod agent_tool_call {
+    // `use common::*;` is provided by the included generated file.
+    include!("AgentToolCall.generated.rs");
+    include!("../../../usr/shared/domain/AgentToolCall.user.rs");
+}
+pub use agent_tool_call::*;
+    
 // ---- core enum modules ------------------------------------------------------
 // These enums (WorkflowType, ExecStatus, ScriptType, ServerNodeType,
 // ServerNodeStatus, OnFailureAction) share names with the lookup-table domain

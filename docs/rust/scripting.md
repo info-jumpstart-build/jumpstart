@@ -23,7 +23,7 @@ Scripts are stored in the `core.script` table (the `source`, `name`, and
 | `ScriptContext` | The execution context: the `transaction` record, `args`, the captured `script_result`, an optional `script_exception`, and a `ret_code`. |
 | `ScriptProvider` | Trait for an engine that compiles + executes a script. |
 | `RhaiProvider` | The Rhai implementation: builds a sandboxed engine, registers the capabilities, runs the script. |
-| `ScriptProviderFactory` | Selects a provider for a script type (Rhai today; other engines can be added). |
+| `ScriptProviderFactory` | Selects a provider for a script type: `RhaiProvider` for ordinary scripts, `AgentProvider` for `ScriptType::Agent` (see [Agent scripts](#agent-scripts) below). |
 | `ScriptHost` | Runs a `core.script` record against a `ScriptContext`. |
 
 ## Running a script
@@ -152,6 +152,20 @@ if commodity == () {
     log_info("enrichment complete");
 }
 ```
+
+## Agent scripts
+
+A `core.script` row with `script_type_id` set to `ScriptType::Agent` isn't Rhai code at all: its `source` is an LLM agent's **goal**, run by `script::AgentProvider` instead of `RhaiProvider`. This is the autonomous counterpart to the interactive [Chat Agent](llm-chat.md): same `ChatProvider`/tool-calling loop and the same in-process `agent::toolkit` (the domain model's CRUD operations as tools), but triggered by the Scheduler on a cron (via a `process`/`workflow` pointing at the script, exactly like any other scheduled job) instead of a human typing each turn, and writing a durable transcript instead of streaming to a browser.
+
+**Identity.** An agent script's tool calls run authorized as whatever `scriptagent` process executes them -- specifically, whichever OS account that process runs under (`logic::op_role_member_logic`'s `auth_os_user`, a real `getuid()`/passwd lookup, not an environment variable), matched against a `core.principal.username`. There is no separate "run as" column to configure, and no per-process tool allow-list either: `AgentProvider` always offers the model the *full* generated tool catalog, and RBAC alone decides what a call through it can actually do. That's a sound boundary only under one deployment rule: **one `scriptagent` instance, one identity, one process** -- never route more than one distinct scheduled process to the same instance, since RBAC scopes by principal, not by process, and two different processes sharing a principal would be indistinguishable to it. Run one `scriptagent` instance per distinct identity you want an autonomous agent to have, give each a matching `core.principal` + scoped `op_role`/`op_role_map`/`op_role_member` grants (through the ordinary generated admin screens -- no code required), and pin its one workflow to it via `workflow.server_node_id`. The Scheduler respects that pin strictly: if the pinned agent isn't online, the workflow fails rather than silently running under a different identity on a different agent. Instances can be spread across one or more machines (the Scheduler dispatches by whatever `url` each one registered in `core.server_node`, not by assuming it's co-located), so each instance binds `0.0.0.0` by default regardless of Auth0 configuration -- loopback-only isn't a safe default here the way it was for the retired `mcp` server, since it would silently strand any instance whose Scheduler isn't on the same box. The real mitigation is a genuine "scriptagent" Auth0 M2M audience: with none configured, any caller that can reach the port can make that instance execute a workflow under its fixed identity, which matters more now that different instances carry different privilege levels. Set `servers.scriptagent.host` to `"127.0.0.1"` only for an instance you know is always called from the same host as its Scheduler.
+
+**Bounds.** An agent script is capped at 4 tool-calling rounds and 120 seconds of wall-clock time by default (tighter than the chat route's 8 rounds -- there's no human watching to notice a runaway loop). Exceeding either fails the workflow.
+
+**Escalation.** The model has one extra tool beyond the generated catalog, `request_human_approval(reason)`, handled locally rather than forwarded as a domain-model tool call. Calling it stops the run and sets the workflow's `exec_status` to `Suspended` (visible in the ordinary Workflow admin screen, with a live notification like any other status change) instead of `Completed`/`Failed`. There's no paused-coroutine resume: re-dispatching the same workflow id starts a fresh run, with the prior transcript replayed into the conversation as context.
+
+**Transcript.** Every tool call and result (including one that triggered an escalation) is written to `core.agent_tool_call` after the run finishes, regardless of outcome -- the full audit trail and review surface for an unattended run, with no new admin UI needed since it's an ordinary generated list/detail screen.
+
+**Configuration.** `AgentProvider` reads the same `llm` section of `~/.<namespace>.json` the chat route does (provider, base_url, model -- see [Chat Agent](llm-chat.md)) -- `scriptagent` needs it configured too if any script uses `ScriptType::Agent`.
 
 ## Safety
 
