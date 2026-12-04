@@ -77,7 +77,18 @@ const LOAD_SQL: &str = "
     LEFT OUTER JOIN core.cron_dom    cd   ON cd.id   = s.cron_dom_id
     LEFT OUTER JOIN core.cron_month  cmo  ON cmo.id  = s.cron_month_id
     LEFT OUTER JOIN core.cron_dow    cdow ON cdow.id = s.cron_dow_id
-    WHERE w.is_active = 1";
+    WHERE w.is_active = 1
+      -- A schedule with none of its cron component FKs set (e.g. a 'Manual'
+      -- schedule meant for on-demand triggering only) has nothing here to
+      -- build a real cron expression from. Left unfiltered, every COALESCE
+      -- above falls back to its wildcard default and the resulting
+      -- expression means \"every second of every day\" -- the opposite of
+      -- \"never auto-fires\", and exactly what used to make a workflow on a
+      -- schedule like this run on every ~15s scheduler tick indefinitely.
+      AND NOT (
+        s.cron_minute_id IS NULL AND s.cron_hour_id IS NULL AND
+        s.cron_dom_id IS NULL AND s.cron_month_id IS NULL AND s.cron_dow_id IS NULL
+      )";
 
 struct Scheduled {
     workflow_id: i64,

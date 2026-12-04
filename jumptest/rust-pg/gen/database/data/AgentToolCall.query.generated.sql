@@ -90,7 +90,7 @@ SELECT n, n,
             workflow.name AS workflow_name
     FROM core.agent_tool_call
         LEFT JOIN core.workflow workflow ON agent_tool_call.workflow_id = workflow.id AND workflow.is_active = 1
-    WHERE agent_tool_call.tool_name = ^(tool_name) AND core.agent_tool_call.is_active = 1;',
+    WHERE  AND core.agent_tool_call.is_active = 1;',
     'Select single AgentToolCall record by RWK columns with related Workflow information',
     CURRENT_USER,
     NOW(),

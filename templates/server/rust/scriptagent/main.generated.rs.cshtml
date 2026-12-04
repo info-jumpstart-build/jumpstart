@@ -555,7 +555,16 @@ fn persist_transcript(workflow_id: i64, transcript: &[AgentToolCallRecord]) {
         record.set("is_error", json!(if entry.is_error { 1 } else { 0 }));
         record.set("called_at", json!(entry.called_at));
         let mut ctx = LogicContext::for_record(record);
-        if let Err(e) = object_exec_unchecked("agenttoolcall", "put", &mut ctx) {
+        // "insert", not "put": `put` upserts by this object's RWK (natural
+        // key) columns, not by id -- right for an LLM-driven create_<obj>
+        // tool where re-"creating" the same named record shouldn't duplicate
+        // it, but wrong here, where every call is its own row regardless of
+        // whether an earlier row happens to share the same tool_name. Using
+        // "put" here silently collapsed every call to a given tool, across
+        // every run, onto one row -- confirmed live: 15 runs of the same
+        // workflow left only 8 agent_tool_call rows (one per distinct tool
+        // name) instead of ~100+.
+        if let Err(e) = object_exec_unchecked("agenttoolcall", "insert", &mut ctx) {
             Logger::error(format!(
                 "scriptagent: failed to persist tool-call transcript row for workflow {}: {}",
                 workflow_id, e
@@ -584,7 +593,14 @@ fn exec_log_start(workflow_id: i64, start_time: &str) {
     record.set("start_time", json!(start_time));
     record.set("exec_status_id", json!(ExecStatus::Executing as i64));
     let mut ctx = LogicContext::for_record(record);
-    if let Err(e) = object_exec_unchecked("execlog", "put", &mut ctx) {
+    // "insert", not "put" -- see the identical note in `persist_transcript`.
+    // `exec_log.token` is RWK=1 in core.csv and every row here sets it to the
+    // same "" placeholder, so `put`'s upsert-by-RWK lookup would have matched
+    // *any* still-active exec_log row with an empty token, including one
+    // left behind by a completely different, still-running workflow -- not
+    // just failing to append a new row, but at risk of corrupting another
+    // workflow's row.
+    if let Err(e) = object_exec_unchecked("execlog", "insert", &mut ctx) {
         Logger::error(format!("scriptagent: failed to insert exec_log row for workflow {}: {}", workflow_id, e));
     }
 }

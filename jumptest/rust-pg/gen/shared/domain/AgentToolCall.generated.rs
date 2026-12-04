@@ -198,9 +198,7 @@ impl DomainObject for AgentToolCall {
         self.base.is_audited = false;
 
         self.base.rwk = vec![
-
-            "tool_name".to_string(),
-                    ];
+        ];
 
 
         self.base.defaults.entry("id".to_string()).or_insert(serde_json::Value::Null);
