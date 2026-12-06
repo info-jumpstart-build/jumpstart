@@ -17,9 +17,11 @@ namespace @namespaceName
 {
     /// <summary>
     /// Imports rows from a CSV file into @schemaName.@tableName.
-    /// The 'id' column is skipped — the database assigns new IDs on insert.
-    /// Global audit columns (is_active, created_by, last_updated, last_updated_by, txn_id)
-    /// are not set from the CSV; the persist layer applies defaults.
+    /// The 'id' (and 'txn_id', for audited tables) column is read from the CSV and
+    /// preserved as-is: the import tool runs with DBPersist.SetImportMode(true), which
+    /// routes inserts through DBPersistImport instead of generating a fresh identity.
+    /// The remaining global audit columns (is_active, created_by, last_updated,
+    /// last_updated_by) are not set from the CSV; the persist layer applies defaults.
     /// </summary>
     public static class @(domainObj)Importer
     {
@@ -46,10 +48,9 @@ namespace @namespaceName
 
 @foreach (var attr in Model.Attributes)
 {
-    // Skip the primary key — DB assigns on insert
-    if (attr.Name == "id") { continue; }
-    // Skip global audit columns — managed by the persist layer
-    if (attr.IsGlobal()) { continue; }
+    // Skip global audit columns managed by the persist layer -- except txn_id,
+    // which (like id) is preserved verbatim from the source data under import mode.
+    if (attr.IsGlobal() && attr.Name != "txn_id") { continue; }
 
     // Build a safe field-read expression appropriate for each .NET type.
     // csv.GetField(name) returns null when the column is missing or blank.

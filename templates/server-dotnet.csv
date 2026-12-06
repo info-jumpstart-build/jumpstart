@@ -30,6 +30,7 @@ dotnet server templates-domain,model,shared/dotnet/domain/ServerNode.core.cs.csh
 dotnet server templates-persist,model,shared/dotnet/persist/IDBPersist.core.cs.cshtml,./gen/shared/persist,TRUE
 dotnet server templates-persist,model,shared/dotnet/persist/DBPersistAudit.core.cs.cshtml,./gen/shared/persist,TRUE
 dotnet server templates-persist,model,shared/dotnet/persist/DBPersistBasic.core.cs.cshtml,./gen/shared/persist,TRUE
+dotnet server templates-persist,model,shared/dotnet/persist/DBPersistImport.core.cs.cshtml,./gen/shared/persist,TRUE
 dotnet server templates-persist,model,shared/dotnet/persist/DBPersist.core.cs.cshtml,./gen/shared/persist,TRUE
 dotnet server templates-persist,model,shared/dotnet/persist/persist.csproj.cshtml,./gen/shared/persist,TRUE
 dotnet server templates-persist,model,shared/dotnet/persist/appsettings.json.cshtml,./usr/shared/persist,FALSE

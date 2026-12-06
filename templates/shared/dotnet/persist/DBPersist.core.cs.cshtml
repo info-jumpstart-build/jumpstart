@@ -15,11 +15,26 @@ namespace @Model.Name
         private static readonly Dictionary<string, BaseObject> _queryCache = new Dictionary<string, BaseObject>();
         private static readonly IDBPersist _auditPersist = new DBPersistAudit();
         private static readonly IDBPersist _basicPersist = new DBPersistBasic();
+        private static readonly IDBPersist _importPersist = new DBPersistImport();
+
+        // Process-wide switch to the Import persist strategy. The import tool's
+        // Program.cs calls this once, at startup, with true; nothing else should.
+        // While set, insert/update use the Import strategy unconditionally --
+        // ahead of the audited/basic check -- so a data file's real `id` (and
+        // `txn_id`) values survive instead of being overwritten by a freshly
+        // generated identity. See DBPersistImport.core.cs.
+        private static bool _importMode = false;
+
+        public static void SetImportMode(bool enabled) => _importMode = enabled;
+        public static bool IsImportMode() => _importMode;
 
         public delegate void SelectCallback(DbDataReader rdr);
 
         private static IDBPersist GetPersist(BaseObject baseObject)
-            => baseObject.isAudited ? _auditPersist : _basicPersist;
+        {
+            if (_importMode) return _importPersist;
+            return baseObject.isAudited ? _auditPersist : _basicPersist;
+        }
 
         // ── SELECT ──────────────────────────────────────────────────────────
 

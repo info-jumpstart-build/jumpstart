@@ -1,0 +1,67 @@
+
+using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Data.Common;
+
+namespace @Model.Name
+{
+    // Import strategy: unlike the audited/basic strategies, insert does NOT call
+    // DBPersist.identity() to mint a new pk. The import tool's source data file
+    // is expected to already carry the real `id` (and, for audited tables,
+    // `txn_id`) values, and the whole point of routing through this strategy is
+    // to preserve them verbatim instead of letting the DB assign new ones.
+    //
+    // Selected by DBPersist when import mode is active (DBPersist.SetImportMode),
+    // regardless of the object's isAudited flag -- see DBPersist.core.cs.
+    public class DBPersistImport : IDBPersist
+    {
+        private static readonly IDBPersist _basicPersist = new DBPersistBasic();
+
+        public virtual long insert(BaseObject baseObject, string connectionName = "default")
+        {
+            if (!baseObject.ContainsKey("id") || Convert.ToInt64(baseObject["id"]) == default(long))
+                throw new Exception($"{baseObject.GetType().Name}: import insert requires a pre-assigned 'id' value in the source data; none was provided.");
+
+            long id = Convert.ToInt64(baseObject["id"]);
+
+            // Preserve an explicit txn_id from the source data (audited tables); fall
+            // back to id, matching the audited strategy's convention for a fresh row.
+            long txnId = (baseObject.ContainsKey("txn_id") && Convert.ToInt64(baseObject["txn_id"]) != default(long))
+                ? Convert.ToInt64(baseObject["txn_id"])
+                : id;
+
+            baseObject["txn_id"] = txnId;
+            baseObject["is_active"] = 1;
+            baseObject["created_by"] = Environment.UserName;
+            baseObject["last_updated"] = DateTime.UtcNow;
+            baseObject["last_updated_by"] = Environment.UserName;
+
+            var (sql, parameters) = DBPersist.insertSql(baseObject, baseObject.tableName, connectionName);
+            DBPersist.execCmd(sql, parameters, connectionName);
+
+            return id;
+        }
+
+        // Imports only ever insert; the remaining members exist for interface
+        // parity with the audit/basic strategies and simply delegate to the
+        // basic strategy (no new version row, no identity generation).
+        public virtual void update(BaseObject baseObject, string connectionName = "default")
+            => _basicPersist.update(baseObject, connectionName);
+
+        public virtual void update(BaseObject baseObject, BaseObject filter, string connectionName = "default")
+            => _basicPersist.update(baseObject, filter, connectionName);
+
+        public virtual void put(BaseObject baseObject, string rwkCol, string connectionName = "default")
+            => _basicPersist.put(baseObject, rwkCol, connectionName);
+
+        public virtual void put(BaseObject baseObject, string connectionName = "default")
+            => _basicPersist.put(baseObject, connectionName);
+
+        public virtual void get(BaseObject t, string connectionName = "default")
+            => _basicPersist.get(t, connectionName);
+
+        public virtual T get<T>(long id, string connectionName = "default") where T : BaseObject, new()
+            => _basicPersist.get<T>(id, connectionName);
+    }
+}
