@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <OutputType>Exe</OutputType>
@@ -11,6 +12,6 @@
 
   <!-- Standalone tool: no shared project references required.
        All Auth0 Management API calls use System.Net.Http.Json
-       which is included in net9.0 by default. -->
+       which is included in net10.0 by default. -->
 
 </Project>

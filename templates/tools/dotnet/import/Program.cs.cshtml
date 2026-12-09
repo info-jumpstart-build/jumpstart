@@ -8,6 +8,10 @@ namespace @Model.Namespace
     {
         static void Main(string[] args)
         {
+            // Preserve pk values from the data file instead of generating new
+            // ones -- see DBPersistImport.core.cs / DBPersist.SetImportMode.
+            DBPersist.SetImportMode(true);
+
             string table = null;
             string input = null;
 
@@ -61,7 +65,8 @@ namespace @Model.Namespace
             Console.WriteLine("  --input    Input CSV file path (required)");
             Console.WriteLine();
             Console.WriteLine("Notes:");
-            Console.WriteLine("  - The 'id' column is ignored; the database assigns new IDs.");
+            Console.WriteLine("  - The 'id' (and 'txn_id', for audited tables) column is used as-is from");
+            Console.WriteLine("    the file; the persist layer will not generate a new identity for it.");
             Console.WriteLine("  - Global columns (is_active, created_by, etc.) are set to defaults.");
             Console.WriteLine("  - CSV must have a header row with column names matching the table.");
             Console.WriteLine();

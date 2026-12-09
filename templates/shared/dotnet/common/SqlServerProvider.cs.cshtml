@@ -34,6 +34,15 @@ namespace @Model.Name
 
         public void AddParameterWithValue(DbCommand command, string parameterName, object value)
         {
+            // A DateTime left at its CLR default (0001-01-01) represents an unset
+            // nullable date/datetime column -- e.g. a blank field from the CSV
+            // import tool -- not a real value. SqlClient binds a bare DateTime as
+            // SqlDbType.DateTime, whose legacy range (1753-9999) rejects that
+            // sentinel with "SqlDateTime overflow" even when the target column is
+            // DATE (which supports it). Map it to NULL instead.
+            if (value is DateTime dt && dt == default(DateTime))
+                value = DBNull.Value;
+
             var parameter = new SqlParameter(parameterName, value);
             command.Parameters.Add(parameter);
         }

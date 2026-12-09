@@ -30,6 +30,13 @@ namespace @Model.Name
 
         public void AddParameterWithValue(DbCommand command, string parameterName, object value)
         {
+            // See SqlServerProvider.AddParameterWithValue: a DateTime left at its
+            // CLR default (0001-01-01) represents an unset nullable date/datetime
+            // column, not a real value -- map it to NULL for parity across
+            // providers, even though Npgsql itself tolerates the sentinel here.
+            if (value is DateTime dt && dt == default(DateTime))
+                value = DBNull.Value;
+
             command.Parameters.Add(new NpgsqlParameter(parameterName, value));
         }
 
