@@ -1,0 +1,31 @@
+sequenceDiagram
+    autonumber
+    actor User as User in Teams or M365 Copilot
+    participant CS as Copilot Studio agent
+    participant Entra as Identity provider (Entra / OAuth)
+    participant MCP as Jumpstart MCP server (PROPOSED)
+    participant Tools as agent toolkit
+    participant Logic as Logic layer (RBAC)
+    participant DB as Database
+
+    User->>CS: Asks a question in chat
+    CS->>Entra: Obtain token for the MCP server
+    Entra-->>CS: Access token
+    CS->>MCP: initialize, then tools/list (streamable HTTP, bearer token)
+    MCP->>MCP: Validate token
+    MCP->>MCP: Map token identity to core.principal (OPEN QUESTION)
+    MCP-->>CS: Tool catalog (read-only by default, scoped per role)
+
+    CS->>MCP: tools/call(name, args)
+    MCP->>MCP: Set current user, check tool is allowed
+    MCP->>Tools: call_tool(name, args)
+    Tools->>Logic: object_exec, then Logic exec
+    Logic->>Logic: Authorize as the mapped principal
+    Logic->>DB: Read (writes only if explicitly granted)
+    DB-->>Logic: Rows
+    Logic-->>Tools: Result or error
+    Tools-->>MCP: Result or error
+    MCP-->>CS: Tool result
+    CS-->>User: Answer
+
+    Note over MCP,Logic: Not built. Open items: identity mapping, read-only default, per-role tool scoping, audit, network exposure

@@ -1,0 +1,36 @@
+sequenceDiagram
+    autonumber
+    actor User
+    participant Web as Browser (React chat sidebar)
+    participant API as api server
+    participant LLM as LLM provider
+    participant Tools as agent toolkit (in-process)
+    participant Logic as Logic layer (RBAC)
+    participant DB as Database
+
+    User->>Web: Types a question
+    Web->>API: POST /api/chat/message (full conversation, bearer token)
+    API->>API: Authenticate, resolve signed-in identity
+    API-->>Web: Open SSE response stream
+    API->>API: Start loop thread, re-apply identity, list_tools()
+
+    loop Up to 8 rounds
+        API->>LLM: Conversation + tool schemas
+        LLM-->>API: Text tokens and/or tool call requests
+        API-->>Web: token events
+        opt Model requested a tool call
+            API-->>Web: tool_call event
+            API->>Tools: call_tool(name, args) (same thread, no network hop)
+            Tools->>Logic: object_exec, then Logic exec
+            Logic->>Logic: Authorize as the signed-in user
+            Logic->>DB: select / get / put / update / delete
+            DB-->>Logic: Rows
+            Logic-->>Tools: Result or error
+            Tools-->>API: Result or error
+            API-->>Web: tool_result event
+            API->>LLM: Tool result (next round)
+        end
+    end
+
+    API-->>Web: done (or error)
+    Note over Web: History lives only in the browser and is resent each turn
