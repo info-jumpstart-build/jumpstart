@@ -23,7 +23,7 @@
 // Only the app's own objects get tools by default; the built-in core.* system
 // tables (principals, role membership, scripts, schedules, ...) are left out
 // unless the generator ran with --mcp-core (see MetaModel.McpIncludeCore).
-// This build: core tables excluded.
+// This build: core tables INCLUDED.
 //
 // Custom (non-CRUD) tools are never generated here -- add them by hand in
 // ../../../usr/shared/agent/user_tools.rs (spliced into this module via
@@ -161,6 +161,582 @@ pub struct TestPlanUpdateArgs {
 
 }
 
+/// Arguments for get_org / delete_org.
+#[derive(Debug, Deserialize)]
+pub struct OrgGetArgs {
+    /// Primary key of the Organization row.
+    pub id: i64,
+}
+
+/// Arguments for create_org.
+#[derive(Debug, Deserialize)]
+pub struct OrgCreateArgs {
+
+    pub name: String,
+
+}
+
+/// Arguments for update_org: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct OrgUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+}
+
+/// Arguments for get_operation / delete_operation.
+#[derive(Debug, Deserialize)]
+pub struct OperationGetArgs {
+    /// Primary key of the Operations row.
+    pub id: i64,
+}
+
+/// Arguments for create_operation.
+#[derive(Debug, Deserialize)]
+pub struct OperationCreateArgs {
+
+    pub objectname: String,
+
+    pub methodname: String,
+
+}
+
+/// Arguments for update_operation: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct OperationUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub objectname: Option<String>,
+
+    #[serde(default)]
+    pub methodname: Option<String>,
+
+}
+
+/// Arguments for get_op_role / delete_op_role.
+#[derive(Debug, Deserialize)]
+pub struct OpRoleGetArgs {
+    /// Primary key of the Role row.
+    pub id: i64,
+}
+
+/// Arguments for create_op_role.
+#[derive(Debug, Deserialize)]
+pub struct OpRoleCreateArgs {
+
+    pub name: String,
+
+}
+
+/// Arguments for update_op_role: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct OpRoleUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+}
+
+/// Arguments for get_cron_every / delete_cron_every.
+#[derive(Debug, Deserialize)]
+pub struct CronEveryGetArgs {
+    /// Primary key of the CronEvery row.
+    pub id: i64,
+}
+
+/// Arguments for create_cron_every.
+#[derive(Debug, Deserialize)]
+pub struct CronEveryCreateArgs {
+
+    pub name: String,
+
+}
+
+/// Arguments for update_cron_every: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct CronEveryUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+}
+
+/// Arguments for get_cron_minute / delete_cron_minute.
+#[derive(Debug, Deserialize)]
+pub struct CronMinuteGetArgs {
+    /// Primary key of the CronMinute row.
+    pub id: i64,
+}
+
+/// Arguments for create_cron_minute.
+#[derive(Debug, Deserialize)]
+pub struct CronMinuteCreateArgs {
+
+    pub name: String,
+
+}
+
+/// Arguments for update_cron_minute: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct CronMinuteUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+}
+
+/// Arguments for get_cron_hour / delete_cron_hour.
+#[derive(Debug, Deserialize)]
+pub struct CronHourGetArgs {
+    /// Primary key of the CronHour row.
+    pub id: i64,
+}
+
+/// Arguments for create_cron_hour.
+#[derive(Debug, Deserialize)]
+pub struct CronHourCreateArgs {
+
+    pub name: String,
+
+}
+
+/// Arguments for update_cron_hour: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct CronHourUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+}
+
+/// Arguments for get_cron_dom / delete_cron_dom.
+#[derive(Debug, Deserialize)]
+pub struct CronDomGetArgs {
+    /// Primary key of the CronDom row.
+    pub id: i64,
+}
+
+/// Arguments for create_cron_dom.
+#[derive(Debug, Deserialize)]
+pub struct CronDomCreateArgs {
+
+    pub name: String,
+
+}
+
+/// Arguments for update_cron_dom: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct CronDomUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+}
+
+/// Arguments for get_cron_month / delete_cron_month.
+#[derive(Debug, Deserialize)]
+pub struct CronMonthGetArgs {
+    /// Primary key of the CronMonth row.
+    pub id: i64,
+}
+
+/// Arguments for create_cron_month.
+#[derive(Debug, Deserialize)]
+pub struct CronMonthCreateArgs {
+
+    pub name: String,
+
+}
+
+/// Arguments for update_cron_month: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct CronMonthUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+}
+
+/// Arguments for get_cron_dow / delete_cron_dow.
+#[derive(Debug, Deserialize)]
+pub struct CronDowGetArgs {
+    /// Primary key of the CronDow row.
+    pub id: i64,
+}
+
+/// Arguments for create_cron_dow.
+#[derive(Debug, Deserialize)]
+pub struct CronDowCreateArgs {
+
+    pub name: String,
+
+}
+
+/// Arguments for update_cron_dow: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct CronDowUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+}
+
+/// Arguments for get_nav_menu / delete_nav_menu.
+#[derive(Debug, Deserialize)]
+pub struct NavMenuGetArgs {
+    /// Primary key of the Main Menu row.
+    pub id: i64,
+}
+
+/// Arguments for create_nav_menu.
+#[derive(Debug, Deserialize)]
+pub struct NavMenuCreateArgs {
+
+    pub parent_id: i64,
+
+    pub ordinal: i32,
+
+    pub name: String,
+
+    pub link: String,
+
+}
+
+/// Arguments for update_nav_menu: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct NavMenuUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub parent_id: Option<i64>,
+
+    #[serde(default)]
+    pub ordinal: Option<i32>,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+    #[serde(default)]
+    pub link: Option<String>,
+
+}
+
+/// Arguments for get_data_source / delete_data_source.
+#[derive(Debug, Deserialize)]
+pub struct DataSourceGetArgs {
+    /// Primary key of the Data Source row.
+    pub id: i64,
+}
+
+/// Arguments for create_data_source.
+#[derive(Debug, Deserialize)]
+pub struct DataSourceCreateArgs {
+
+    pub name: String,
+
+}
+
+/// Arguments for update_data_source: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct DataSourceUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+}
+
+/// Arguments for get_agent_status / delete_agent_status.
+#[derive(Debug, Deserialize)]
+pub struct AgentStatusGetArgs {
+    /// Primary key of the Agent Status row.
+    pub id: i64,
+}
+
+/// Arguments for create_agent_status.
+#[derive(Debug, Deserialize)]
+pub struct AgentStatusCreateArgs {
+
+    pub name: String,
+
+}
+
+/// Arguments for update_agent_status: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct AgentStatusUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+}
+
+/// Arguments for get_on_failure / delete_on_failure.
+#[derive(Debug, Deserialize)]
+pub struct OnFailureGetArgs {
+    /// Primary key of the On Failure Code row.
+    pub id: i64,
+}
+
+/// Arguments for create_on_failure.
+#[derive(Debug, Deserialize)]
+pub struct OnFailureCreateArgs {
+
+    pub action: String,
+
+}
+
+/// Arguments for update_on_failure: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct OnFailureUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub action: Option<String>,
+
+}
+
+/// Arguments for get_exec_status / delete_exec_status.
+#[derive(Debug, Deserialize)]
+pub struct ExecStatusGetArgs {
+    /// Primary key of the Execution Status row.
+    pub id: i64,
+}
+
+/// Arguments for create_exec_status.
+#[derive(Debug, Deserialize)]
+pub struct ExecStatusCreateArgs {
+
+    pub name: String,
+
+    pub image: String,
+
+}
+
+/// Arguments for update_exec_status: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct ExecStatusUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+    #[serde(default)]
+    pub image: Option<String>,
+
+}
+
+/// Arguments for get_server_node_status / delete_server_node_status.
+#[derive(Debug, Deserialize)]
+pub struct ServerNodeStatusGetArgs {
+    /// Primary key of the Server Node Status row.
+    pub id: i64,
+}
+
+/// Arguments for create_server_node_status.
+#[derive(Debug, Deserialize)]
+pub struct ServerNodeStatusCreateArgs {
+
+    pub name: String,
+
+}
+
+/// Arguments for update_server_node_status: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct ServerNodeStatusUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+}
+
+/// Arguments for get_script_type / delete_script_type.
+#[derive(Debug, Deserialize)]
+pub struct ScriptTypeGetArgs {
+    /// Primary key of the Script Type row.
+    pub id: i64,
+}
+
+/// Arguments for create_script_type.
+#[derive(Debug, Deserialize)]
+pub struct ScriptTypeCreateArgs {
+
+    pub name: String,
+
+}
+
+/// Arguments for update_script_type: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct ScriptTypeUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+}
+
+/// Arguments for get_server_node_type / delete_server_node_type.
+#[derive(Debug, Deserialize)]
+pub struct ServerNodeTypeGetArgs {
+    /// Primary key of the Server Node Type row.
+    pub id: i64,
+}
+
+/// Arguments for create_server_node_type.
+#[derive(Debug, Deserialize)]
+pub struct ServerNodeTypeCreateArgs {
+
+    pub name: String,
+
+}
+
+/// Arguments for update_server_node_type: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct ServerNodeTypeUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+}
+
+/// Arguments for get_workflow_type / delete_workflow_type.
+#[derive(Debug, Deserialize)]
+pub struct WorkflowTypeGetArgs {
+    /// Primary key of the Workflow Type row.
+    pub id: i64,
+}
+
+/// Arguments for create_workflow_type.
+#[derive(Debug, Deserialize)]
+pub struct WorkflowTypeCreateArgs {
+
+    pub name: String,
+
+}
+
+/// Arguments for update_workflow_type: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct WorkflowTypeUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+}
+
+/// Arguments for get_principal_status / delete_principal_status.
+#[derive(Debug, Deserialize)]
+pub struct PrincipalStatusGetArgs {
+    /// Primary key of the Principal Status row.
+    pub id: i64,
+}
+
+/// Arguments for create_principal_status.
+#[derive(Debug, Deserialize)]
+pub struct PrincipalStatusCreateArgs {
+
+    pub name: String,
+
+}
+
+/// Arguments for update_principal_status: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct PrincipalStatusUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+}
+
 /// Arguments for get_test_case / delete_test_case.
 #[derive(Debug, Deserialize)]
 pub struct TestCaseGetArgs {
@@ -279,6 +855,418 @@ pub struct TestRunUpdateArgs {
 
 }
 
+/// Arguments for get_op_role_map / delete_op_role_map.
+#[derive(Debug, Deserialize)]
+pub struct OpRoleMapGetArgs {
+    /// Primary key of the Operation Group Map row.
+    pub id: i64,
+}
+
+/// Arguments for create_op_role_map.
+#[derive(Debug, Deserialize)]
+pub struct OpRoleMapCreateArgs {
+
+    pub op_id: i64,
+
+    pub op_role_id: i64,
+
+}
+
+/// Arguments for update_op_role_map: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct OpRoleMapUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub op_id: Option<i64>,
+
+    #[serde(default)]
+    pub op_role_id: Option<i64>,
+
+}
+
+/// Arguments for get_schedule / delete_schedule.
+#[derive(Debug, Deserialize)]
+pub struct ScheduleGetArgs {
+    /// Primary key of the Schedule row.
+    pub id: i64,
+}
+
+/// Arguments for create_schedule.
+#[derive(Debug, Deserialize)]
+pub struct ScheduleCreateArgs {
+
+    pub name: String,
+
+    pub cron_every_id: i64,
+
+    pub cron_minute_id: i64,
+
+    pub cron_hour_id: i64,
+
+    pub cron_dom_id: i64,
+
+    pub cron_month_id: i64,
+
+    pub cron_dow_id: i64,
+
+    pub schedule_label: String,
+
+    pub next_run_time: String,
+
+    pub last_run_time: String,
+
+}
+
+/// Arguments for update_schedule: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct ScheduleUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+    #[serde(default)]
+    pub cron_every_id: Option<i64>,
+
+    #[serde(default)]
+    pub cron_minute_id: Option<i64>,
+
+    #[serde(default)]
+    pub cron_hour_id: Option<i64>,
+
+    #[serde(default)]
+    pub cron_dom_id: Option<i64>,
+
+    #[serde(default)]
+    pub cron_month_id: Option<i64>,
+
+    #[serde(default)]
+    pub cron_dow_id: Option<i64>,
+
+    #[serde(default)]
+    pub schedule_label: Option<String>,
+
+    #[serde(default)]
+    pub next_run_time: Option<String>,
+
+    #[serde(default)]
+    pub last_run_time: Option<String>,
+
+}
+
+/// Arguments for get_sql / delete_sql.
+#[derive(Debug, Deserialize)]
+pub struct SqlGetArgs {
+    /// Primary key of the Query row.
+    pub id: i64,
+}
+
+/// Arguments for create_sql.
+#[derive(Debug, Deserialize)]
+pub struct SqlCreateArgs {
+
+    pub name: String,
+
+    pub data_source_id: i64,
+
+    pub sql_text: String,
+
+    pub description: String,
+
+}
+
+/// Arguments for update_sql: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct SqlUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+    #[serde(default)]
+    pub data_source_id: Option<i64>,
+
+    #[serde(default)]
+    pub sql_text: Option<String>,
+
+    #[serde(default)]
+    pub description: Option<String>,
+
+}
+
+/// Arguments for get_script / delete_script.
+#[derive(Debug, Deserialize)]
+pub struct ScriptGetArgs {
+    /// Primary key of the Scripts row.
+    pub id: i64,
+}
+
+/// Arguments for create_script.
+#[derive(Debug, Deserialize)]
+pub struct ScriptCreateArgs {
+
+    pub name: String,
+
+    pub source: String,
+
+    pub script_type_id: i64,
+
+}
+
+/// Arguments for update_script: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct ScriptUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+    #[serde(default)]
+    pub source: Option<String>,
+
+    #[serde(default)]
+    pub script_type_id: Option<i64>,
+
+}
+
+/// Arguments for get_server_node / delete_server_node.
+#[derive(Debug, Deserialize)]
+pub struct ServerNodeGetArgs {
+    /// Primary key of the Server Node row.
+    pub id: i64,
+}
+
+/// Arguments for create_server_node.
+#[derive(Debug, Deserialize)]
+pub struct ServerNodeCreateArgs {
+
+    pub server_node_type_id: i64,
+
+    pub hostname: String,
+
+    pub ip_address: String,
+
+    pub port: i32,
+
+    pub username: String,
+
+    pub url: String,
+
+    pub user_domain: String,
+
+    pub os_name: String,
+
+    pub os_version: String,
+
+    pub architecture: String,
+
+    pub registered_at: String,
+
+    pub server_node_status_id: i64,
+
+}
+
+/// Arguments for update_server_node: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct ServerNodeUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub server_node_type_id: Option<i64>,
+
+    #[serde(default)]
+    pub hostname: Option<String>,
+
+    #[serde(default)]
+    pub ip_address: Option<String>,
+
+    #[serde(default)]
+    pub port: Option<i32>,
+
+    #[serde(default)]
+    pub username: Option<String>,
+
+    #[serde(default)]
+    pub url: Option<String>,
+
+    #[serde(default)]
+    pub user_domain: Option<String>,
+
+    #[serde(default)]
+    pub os_name: Option<String>,
+
+    #[serde(default)]
+    pub os_version: Option<String>,
+
+    #[serde(default)]
+    pub architecture: Option<String>,
+
+    #[serde(default)]
+    pub registered_at: Option<String>,
+
+    #[serde(default)]
+    pub server_node_status_id: Option<i64>,
+
+}
+
+/// Arguments for get_principal / delete_principal.
+#[derive(Debug, Deserialize)]
+pub struct PrincipalGetArgs {
+    /// Primary key of the Principal row.
+    pub id: i64,
+}
+
+/// Arguments for create_principal.
+#[derive(Debug, Deserialize)]
+pub struct PrincipalCreateArgs {
+
+    pub first_name: String,
+
+    pub last_name: String,
+
+    pub username: String,
+
+    pub email: String,
+
+    pub principal_status_id: i32,
+
+    pub created_date: String,
+
+    pub last_login_date: String,
+
+}
+
+/// Arguments for update_principal: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct PrincipalUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub first_name: Option<String>,
+
+    #[serde(default)]
+    pub last_name: Option<String>,
+
+    #[serde(default)]
+    pub username: Option<String>,
+
+    #[serde(default)]
+    pub email: Option<String>,
+
+    #[serde(default)]
+    pub principal_status_id: Option<i32>,
+
+    #[serde(default)]
+    pub created_date: Option<String>,
+
+    #[serde(default)]
+    pub last_login_date: Option<String>,
+
+}
+
+/// Arguments for get_event_service / delete_event_service.
+#[derive(Debug, Deserialize)]
+pub struct EventServiceGetArgs {
+    /// Primary key of the Events row.
+    pub id: i64,
+}
+
+/// Arguments for create_event_service.
+#[derive(Debug, Deserialize)]
+pub struct EventServiceCreateArgs {
+
+    pub event_type: String,
+
+    pub objectname_filter: String,
+
+    pub methodname_filter: String,
+
+    pub script_id: i64,
+
+}
+
+/// Arguments for update_event_service: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct EventServiceUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub event_type: Option<String>,
+
+    #[serde(default)]
+    pub objectname_filter: Option<String>,
+
+    #[serde(default)]
+    pub methodname_filter: Option<String>,
+
+    #[serde(default)]
+    pub script_id: Option<i64>,
+
+}
+
+/// Arguments for get_process / delete_process.
+#[derive(Debug, Deserialize)]
+pub struct ProcessGetArgs {
+    /// Primary key of the Process row.
+    pub id: i64,
+}
+
+/// Arguments for create_process.
+#[derive(Debug, Deserialize)]
+pub struct ProcessCreateArgs {
+
+    pub name: String,
+
+    pub script_id: i64,
+
+}
+
+/// Arguments for update_process: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct ProcessUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+    #[serde(default)]
+    pub script_id: Option<i64>,
+
+}
+
 /// Arguments for get_test_result / delete_test_result.
 #[derive(Debug, Deserialize)]
 pub struct TestResultGetArgs {
@@ -335,6 +1323,271 @@ pub struct TestResultUpdateArgs {
 
     #[serde(default)]
     pub notes: Option<String>,
+
+}
+
+/// Arguments for get_principal_org / delete_principal_org.
+#[derive(Debug, Deserialize)]
+pub struct PrincipalOrgGetArgs {
+    /// Primary key of the Principals row.
+    pub id: i64,
+}
+
+/// Arguments for create_principal_org.
+#[derive(Debug, Deserialize)]
+pub struct PrincipalOrgCreateArgs {
+
+    pub org_id: i64,
+
+    pub principal_id: i64,
+
+}
+
+/// Arguments for update_principal_org: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct PrincipalOrgUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub org_id: Option<i64>,
+
+    #[serde(default)]
+    pub principal_id: Option<i64>,
+
+}
+
+/// Arguments for get_op_role_member / delete_op_role_member.
+#[derive(Debug, Deserialize)]
+pub struct OpRoleMemberGetArgs {
+    /// Primary key of the Operation Role Members row.
+    pub id: i64,
+}
+
+/// Arguments for create_op_role_member.
+#[derive(Debug, Deserialize)]
+pub struct OpRoleMemberCreateArgs {
+
+    pub principal_id: i64,
+
+    pub op_role_id: i64,
+
+}
+
+/// Arguments for update_op_role_member: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct OpRoleMemberUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub principal_id: Option<i64>,
+
+    #[serde(default)]
+    pub op_role_id: Option<i64>,
+
+}
+
+/// Arguments for get_workflow / delete_workflow.
+#[derive(Debug, Deserialize)]
+pub struct WorkflowGetArgs {
+    /// Primary key of the Workflow row.
+    pub id: i64,
+}
+
+/// Arguments for create_workflow.
+#[derive(Debug, Deserialize)]
+pub struct WorkflowCreateArgs {
+
+    pub workflow_type_id: i64,
+
+    pub parent_id: i64,
+
+    pub name: String,
+
+    pub seq: i32,
+
+    pub server_node_id: i64,
+
+    pub process_id: i64,
+
+    pub exec_status_id: i64,
+
+    pub last_start_time: String,
+
+    pub last_end_time: String,
+
+    pub schedule_id: i64,
+
+    pub on_failure_action_id: i64,
+
+}
+
+/// Arguments for update_workflow: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct WorkflowUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub workflow_type_id: Option<i64>,
+
+    #[serde(default)]
+    pub parent_id: Option<i64>,
+
+    #[serde(default)]
+    pub name: Option<String>,
+
+    #[serde(default)]
+    pub seq: Option<i32>,
+
+    #[serde(default)]
+    pub server_node_id: Option<i64>,
+
+    #[serde(default)]
+    pub process_id: Option<i64>,
+
+    #[serde(default)]
+    pub exec_status_id: Option<i64>,
+
+    #[serde(default)]
+    pub last_start_time: Option<String>,
+
+    #[serde(default)]
+    pub last_end_time: Option<String>,
+
+    #[serde(default)]
+    pub schedule_id: Option<i64>,
+
+    #[serde(default)]
+    pub on_failure_action_id: Option<i64>,
+
+}
+
+/// Arguments for get_exec_log / delete_exec_log.
+#[derive(Debug, Deserialize)]
+pub struct ExecLogGetArgs {
+    /// Primary key of the Execution Log row.
+    pub id: i64,
+}
+
+/// Arguments for create_exec_log.
+#[derive(Debug, Deserialize)]
+pub struct ExecLogCreateArgs {
+
+    pub token: String,
+
+    pub workflow_id: i64,
+
+    pub start_time: String,
+
+    pub end_time: String,
+
+    pub exec_status_id: i64,
+
+    pub stdout: String,
+
+    pub stderr: String,
+
+}
+
+/// Arguments for update_exec_log: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct ExecLogUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub token: Option<String>,
+
+    #[serde(default)]
+    pub workflow_id: Option<i64>,
+
+    #[serde(default)]
+    pub start_time: Option<String>,
+
+    #[serde(default)]
+    pub end_time: Option<String>,
+
+    #[serde(default)]
+    pub exec_status_id: Option<i64>,
+
+    #[serde(default)]
+    pub stdout: Option<String>,
+
+    #[serde(default)]
+    pub stderr: Option<String>,
+
+}
+
+/// Arguments for get_agent_tool_call / delete_agent_tool_call.
+#[derive(Debug, Deserialize)]
+pub struct AgentToolCallGetArgs {
+    /// Primary key of the Agent Tool Calls row.
+    pub id: i64,
+}
+
+/// Arguments for create_agent_tool_call.
+#[derive(Debug, Deserialize)]
+pub struct AgentToolCallCreateArgs {
+
+    pub workflow_id: i64,
+
+    pub seq: i32,
+
+    pub tool_name: String,
+
+    pub args_json: String,
+
+    pub result_json: String,
+
+    pub is_error: i32,
+
+    pub called_at: String,
+
+}
+
+/// Arguments for update_agent_tool_call: the row id plus any user columns to
+/// change. A field left out (not just set to an empty value -- genuinely
+/// absent from the call) keeps its current value; the tool fetches the
+/// current row and merges the given fields onto it server-side, so the
+/// caller never needs to know or resend a value it's not changing.
+#[derive(Debug, Deserialize)]
+pub struct AgentToolCallUpdateArgs {
+    pub id: i64,
+
+    #[serde(default)]
+    pub workflow_id: Option<i64>,
+
+    #[serde(default)]
+    pub seq: Option<i32>,
+
+    #[serde(default)]
+    pub tool_name: Option<String>,
+
+    #[serde(default)]
+    pub args_json: Option<String>,
+
+    #[serde(default)]
+    pub result_json: Option<String>,
+
+    #[serde(default)]
+    pub is_error: Option<i32>,
+
+    #[serde(default)]
+    pub called_at: Option<String>,
 
 }
 
@@ -402,6 +1655,557 @@ pub fn list_tools() -> Vec<ToolDef> {
         },
 
         ToolDef {
+            name: "list_org".into(),
+            description: "List Organization rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_org".into(),
+            description: "Fetch one Organization row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Organization row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_org".into(),
+            description: "Create a new Organization row.".into(),
+            input_schema: object_schema(&[("name", "string", "Name")], &["name"]),
+        },
+        ToolDef {
+            name: "update_org".into(),
+            description: "Update an existing Organization row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Organization row to update."), ("name", "string", "Name")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_org".into(),
+            description: "Delete a Organization row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Organization row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_operation".into(),
+            description: "List Operations rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_operation".into(),
+            description: "Fetch one Operations row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Operations row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_operation".into(),
+            description: "Create a new Operations row.".into(),
+            input_schema: object_schema(&[("objectname", "string", "Object"), ("methodname", "string", "Method")], &["objectname", "methodname"]),
+        },
+        ToolDef {
+            name: "update_operation".into(),
+            description: "Update an existing Operations row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Operations row to update."), ("objectname", "string", "Object"), ("methodname", "string", "Method")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_operation".into(),
+            description: "Delete a Operations row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Operations row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_op_role".into(),
+            description: "List Role rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_op_role".into(),
+            description: "Fetch one Role row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Role row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_op_role".into(),
+            description: "Create a new Role row.".into(),
+            input_schema: object_schema(&[("name", "string", "Role Name")], &["name"]),
+        },
+        ToolDef {
+            name: "update_op_role".into(),
+            description: "Update an existing Role row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Role row to update."), ("name", "string", "Role Name")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_op_role".into(),
+            description: "Delete a Role row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Role row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_cron_every".into(),
+            description: "List CronEvery rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_cron_every".into(),
+            description: "Fetch one CronEvery row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronEvery row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_cron_every".into(),
+            description: "Create a new CronEvery row.".into(),
+            input_schema: object_schema(&[("name", "string", "Run At")], &["name"]),
+        },
+        ToolDef {
+            name: "update_cron_every".into(),
+            description: "Update an existing CronEvery row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronEvery row to update."), ("name", "string", "Run At")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_cron_every".into(),
+            description: "Delete a CronEvery row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronEvery row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_cron_minute".into(),
+            description: "List CronMinute rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_cron_minute".into(),
+            description: "Fetch one CronMinute row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronMinute row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_cron_minute".into(),
+            description: "Create a new CronMinute row.".into(),
+            input_schema: object_schema(&[("name", "string", "Minute")], &["name"]),
+        },
+        ToolDef {
+            name: "update_cron_minute".into(),
+            description: "Update an existing CronMinute row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronMinute row to update."), ("name", "string", "Minute")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_cron_minute".into(),
+            description: "Delete a CronMinute row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronMinute row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_cron_hour".into(),
+            description: "List CronHour rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_cron_hour".into(),
+            description: "Fetch one CronHour row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronHour row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_cron_hour".into(),
+            description: "Create a new CronHour row.".into(),
+            input_schema: object_schema(&[("name", "string", "Hour")], &["name"]),
+        },
+        ToolDef {
+            name: "update_cron_hour".into(),
+            description: "Update an existing CronHour row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronHour row to update."), ("name", "string", "Hour")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_cron_hour".into(),
+            description: "Delete a CronHour row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronHour row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_cron_dom".into(),
+            description: "List CronDom rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_cron_dom".into(),
+            description: "Fetch one CronDom row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronDom row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_cron_dom".into(),
+            description: "Create a new CronDom row.".into(),
+            input_schema: object_schema(&[("name", "string", "Day Of Month")], &["name"]),
+        },
+        ToolDef {
+            name: "update_cron_dom".into(),
+            description: "Update an existing CronDom row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronDom row to update."), ("name", "string", "Day Of Month")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_cron_dom".into(),
+            description: "Delete a CronDom row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronDom row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_cron_month".into(),
+            description: "List CronMonth rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_cron_month".into(),
+            description: "Fetch one CronMonth row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronMonth row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_cron_month".into(),
+            description: "Create a new CronMonth row.".into(),
+            input_schema: object_schema(&[("name", "string", "Month")], &["name"]),
+        },
+        ToolDef {
+            name: "update_cron_month".into(),
+            description: "Update an existing CronMonth row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronMonth row to update."), ("name", "string", "Month")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_cron_month".into(),
+            description: "Delete a CronMonth row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronMonth row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_cron_dow".into(),
+            description: "List CronDow rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_cron_dow".into(),
+            description: "Fetch one CronDow row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronDow row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_cron_dow".into(),
+            description: "Create a new CronDow row.".into(),
+            input_schema: object_schema(&[("name", "string", "Day Of Week")], &["name"]),
+        },
+        ToolDef {
+            name: "update_cron_dow".into(),
+            description: "Update an existing CronDow row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronDow row to update."), ("name", "string", "Day Of Week")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_cron_dow".into(),
+            description: "Delete a CronDow row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the CronDow row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_nav_menu".into(),
+            description: "List Main Menu rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_nav_menu".into(),
+            description: "Fetch one Main Menu row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Main Menu row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_nav_menu".into(),
+            description: "Create a new Main Menu row.".into(),
+            input_schema: object_schema(&[("parent_id", "integer", "Parent Menu ID -- id of the referenced nav_menu row (see list_nav_menu)"), ("ordinal", "integer", "Ordinal"), ("name", "string", "Name"), ("link", "string", "Link")], &["parent_id", "ordinal", "name", "link"]),
+        },
+        ToolDef {
+            name: "update_nav_menu".into(),
+            description: "Update an existing Main Menu row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Main Menu row to update."), ("parent_id", "integer", "Parent Menu ID -- id of the referenced nav_menu row (see list_nav_menu)"), ("ordinal", "integer", "Ordinal"), ("name", "string", "Name"), ("link", "string", "Link")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_nav_menu".into(),
+            description: "Delete a Main Menu row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Main Menu row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_data_source".into(),
+            description: "List Data Source rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_data_source".into(),
+            description: "Fetch one Data Source row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Data Source row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_data_source".into(),
+            description: "Create a new Data Source row.".into(),
+            input_schema: object_schema(&[("name", "string", "Name")], &["name"]),
+        },
+        ToolDef {
+            name: "update_data_source".into(),
+            description: "Update an existing Data Source row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Data Source row to update."), ("name", "string", "Name")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_data_source".into(),
+            description: "Delete a Data Source row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Data Source row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_agent_status".into(),
+            description: "List Agent Status rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_agent_status".into(),
+            description: "Fetch one Agent Status row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Agent Status row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_agent_status".into(),
+            description: "Create a new Agent Status row.".into(),
+            input_schema: object_schema(&[("name", "string", "Status")], &["name"]),
+        },
+        ToolDef {
+            name: "update_agent_status".into(),
+            description: "Update an existing Agent Status row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Agent Status row to update."), ("name", "string", "Status")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_agent_status".into(),
+            description: "Delete a Agent Status row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Agent Status row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_on_failure".into(),
+            description: "List On Failure Code rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_on_failure".into(),
+            description: "Fetch one On Failure Code row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the On Failure Code row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_on_failure".into(),
+            description: "Create a new On Failure Code row.".into(),
+            input_schema: object_schema(&[("action", "string", "Action")], &["action"]),
+        },
+        ToolDef {
+            name: "update_on_failure".into(),
+            description: "Update an existing On Failure Code row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the On Failure Code row to update."), ("action", "string", "Action")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_on_failure".into(),
+            description: "Delete a On Failure Code row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the On Failure Code row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_exec_status".into(),
+            description: "List Execution Status rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_exec_status".into(),
+            description: "Fetch one Execution Status row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Execution Status row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_exec_status".into(),
+            description: "Create a new Execution Status row.".into(),
+            input_schema: object_schema(&[("name", "string", "Name"), ("image", "string", "Image")], &["name", "image"]),
+        },
+        ToolDef {
+            name: "update_exec_status".into(),
+            description: "Update an existing Execution Status row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Execution Status row to update."), ("name", "string", "Name"), ("image", "string", "Image")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_exec_status".into(),
+            description: "Delete a Execution Status row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Execution Status row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_server_node_status".into(),
+            description: "List Server Node Status rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_server_node_status".into(),
+            description: "Fetch one Server Node Status row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Server Node Status row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_server_node_status".into(),
+            description: "Create a new Server Node Status row.".into(),
+            input_schema: object_schema(&[("name", "string", "Status")], &["name"]),
+        },
+        ToolDef {
+            name: "update_server_node_status".into(),
+            description: "Update an existing Server Node Status row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Server Node Status row to update."), ("name", "string", "Status")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_server_node_status".into(),
+            description: "Delete a Server Node Status row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Server Node Status row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_script_type".into(),
+            description: "List Script Type rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_script_type".into(),
+            description: "Fetch one Script Type row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Script Type row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_script_type".into(),
+            description: "Create a new Script Type row.".into(),
+            input_schema: object_schema(&[("name", "string", "Name")], &["name"]),
+        },
+        ToolDef {
+            name: "update_script_type".into(),
+            description: "Update an existing Script Type row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Script Type row to update."), ("name", "string", "Name")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_script_type".into(),
+            description: "Delete a Script Type row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Script Type row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_server_node_type".into(),
+            description: "List Server Node Type rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_server_node_type".into(),
+            description: "Fetch one Server Node Type row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Server Node Type row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_server_node_type".into(),
+            description: "Create a new Server Node Type row.".into(),
+            input_schema: object_schema(&[("name", "string", "Name")], &["name"]),
+        },
+        ToolDef {
+            name: "update_server_node_type".into(),
+            description: "Update an existing Server Node Type row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Server Node Type row to update."), ("name", "string", "Name")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_server_node_type".into(),
+            description: "Delete a Server Node Type row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Server Node Type row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_workflow_type".into(),
+            description: "List Workflow Type rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_workflow_type".into(),
+            description: "Fetch one Workflow Type row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Workflow Type row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_workflow_type".into(),
+            description: "Create a new Workflow Type row.".into(),
+            input_schema: object_schema(&[("name", "string", "Name")], &["name"]),
+        },
+        ToolDef {
+            name: "update_workflow_type".into(),
+            description: "Update an existing Workflow Type row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Workflow Type row to update."), ("name", "string", "Name")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_workflow_type".into(),
+            description: "Delete a Workflow Type row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Workflow Type row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_principal_status".into(),
+            description: "List Principal Status rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_principal_status".into(),
+            description: "Fetch one Principal Status row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Principal Status row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_principal_status".into(),
+            description: "Create a new Principal Status row.".into(),
+            input_schema: object_schema(&[("name", "string", "Status")], &["name"]),
+        },
+        ToolDef {
+            name: "update_principal_status".into(),
+            description: "Update an existing Principal Status row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Principal Status row to update."), ("name", "string", "Status")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_principal_status".into(),
+            description: "Delete a Principal Status row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Principal Status row.")], &["id"]),
+        },
+
+        ToolDef {
             name: "list_test_case".into(),
             description: "List Test Case rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
             input_schema: object_schema(&[
@@ -460,6 +2264,238 @@ pub fn list_tools() -> Vec<ToolDef> {
         },
 
         ToolDef {
+            name: "list_op_role_map".into(),
+            description: "List Operation Group Map rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_op_role_map".into(),
+            description: "Fetch one Operation Group Map row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Operation Group Map row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_op_role_map".into(),
+            description: "Create a new Operation Group Map row.".into(),
+            input_schema: object_schema(&[("op_id", "integer", "Operation ID -- id of the referenced operation row (see list_operation)"), ("op_role_id", "integer", "Role ID -- id of the referenced op_role row (see list_op_role)")], &["op_id", "op_role_id"]),
+        },
+        ToolDef {
+            name: "update_op_role_map".into(),
+            description: "Update an existing Operation Group Map row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Operation Group Map row to update."), ("op_id", "integer", "Operation ID -- id of the referenced operation row (see list_operation)"), ("op_role_id", "integer", "Role ID -- id of the referenced op_role row (see list_op_role)")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_op_role_map".into(),
+            description: "Delete a Operation Group Map row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Operation Group Map row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_schedule".into(),
+            description: "List Schedule rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_schedule".into(),
+            description: "Fetch one Schedule row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Schedule row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_schedule".into(),
+            description: "Create a new Schedule row.".into(),
+            input_schema: object_schema(&[("name", "string", "Name"), ("cron_every_id", "integer", "Run At -- id of the referenced cron_every row (see list_cron_every)"), ("cron_minute_id", "integer", "Minute -- id of the referenced cron_minute row (see list_cron_minute)"), ("cron_hour_id", "integer", "Hour -- id of the referenced cron_hour row (see list_cron_hour)"), ("cron_dom_id", "integer", "Day Of Month -- id of the referenced cron_dom row (see list_cron_dom)"), ("cron_month_id", "integer", "Month -- id of the referenced cron_month row (see list_cron_month)"), ("cron_dow_id", "integer", "Day Of Week -- id of the referenced cron_dow row (see list_cron_dow)"), ("schedule_label", "string", "Schedule Label"), ("next_run_time", "string", "Next Run Time"), ("last_run_time", "string", "Last Run Time")], &["name", "cron_every_id", "cron_minute_id", "cron_hour_id", "cron_dom_id", "cron_month_id", "cron_dow_id", "schedule_label", "next_run_time", "last_run_time"]),
+        },
+        ToolDef {
+            name: "update_schedule".into(),
+            description: "Update an existing Schedule row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Schedule row to update."), ("name", "string", "Name"), ("cron_every_id", "integer", "Run At -- id of the referenced cron_every row (see list_cron_every)"), ("cron_minute_id", "integer", "Minute -- id of the referenced cron_minute row (see list_cron_minute)"), ("cron_hour_id", "integer", "Hour -- id of the referenced cron_hour row (see list_cron_hour)"), ("cron_dom_id", "integer", "Day Of Month -- id of the referenced cron_dom row (see list_cron_dom)"), ("cron_month_id", "integer", "Month -- id of the referenced cron_month row (see list_cron_month)"), ("cron_dow_id", "integer", "Day Of Week -- id of the referenced cron_dow row (see list_cron_dow)"), ("schedule_label", "string", "Schedule Label"), ("next_run_time", "string", "Next Run Time"), ("last_run_time", "string", "Last Run Time")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_schedule".into(),
+            description: "Delete a Schedule row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Schedule row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_sql".into(),
+            description: "List Query rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_sql".into(),
+            description: "Fetch one Query row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Query row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_sql".into(),
+            description: "Create a new Query row.".into(),
+            input_schema: object_schema(&[("name", "string", "Name"), ("data_source_id", "integer", "Data Source ID -- id of the referenced data_source row (see list_data_source)"), ("sql_text", "string", "SQL Text"), ("description", "string", "Description")], &["name", "data_source_id", "sql_text", "description"]),
+        },
+        ToolDef {
+            name: "update_sql".into(),
+            description: "Update an existing Query row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Query row to update."), ("name", "string", "Name"), ("data_source_id", "integer", "Data Source ID -- id of the referenced data_source row (see list_data_source)"), ("sql_text", "string", "SQL Text"), ("description", "string", "Description")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_sql".into(),
+            description: "Delete a Query row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Query row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_script".into(),
+            description: "List Scripts rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_script".into(),
+            description: "Fetch one Scripts row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Scripts row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_script".into(),
+            description: "Create a new Scripts row.".into(),
+            input_schema: object_schema(&[("name", "string", "Name"), ("source", "string", "Source Code"), ("script_type_id", "integer", "Script Type -- id of the referenced script_type row (see list_script_type)")], &["name", "source", "script_type_id"]),
+        },
+        ToolDef {
+            name: "update_script".into(),
+            description: "Update an existing Scripts row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Scripts row to update."), ("name", "string", "Name"), ("source", "string", "Source Code"), ("script_type_id", "integer", "Script Type -- id of the referenced script_type row (see list_script_type)")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_script".into(),
+            description: "Delete a Scripts row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Scripts row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_server_node".into(),
+            description: "List Server Node rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_server_node".into(),
+            description: "Fetch one Server Node row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Server Node row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_server_node".into(),
+            description: "Create a new Server Node row.".into(),
+            input_schema: object_schema(&[("server_node_type_id", "integer", "Server Node Type -- id of the referenced server_node_type row (see list_server_node_type)"), ("hostname", "string", "Hostname"), ("ip_address", "string", "Address"), ("port", "integer", "Port"), ("username", "string", "Username"), ("url", "string", "URL"), ("user_domain", "string", "User Domain"), ("os_name", "string", "OS Name"), ("os_version", "string", "OS Version"), ("architecture", "string", "Architecture"), ("registered_at", "string", "Registered At"), ("server_node_status_id", "integer", "Status -- id of the referenced server_node_status row (see list_server_node_status)")], &["server_node_type_id", "hostname", "ip_address", "port", "username", "url", "user_domain", "os_name", "os_version", "architecture", "registered_at", "server_node_status_id"]),
+        },
+        ToolDef {
+            name: "update_server_node".into(),
+            description: "Update an existing Server Node row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Server Node row to update."), ("server_node_type_id", "integer", "Server Node Type -- id of the referenced server_node_type row (see list_server_node_type)"), ("hostname", "string", "Hostname"), ("ip_address", "string", "Address"), ("port", "integer", "Port"), ("username", "string", "Username"), ("url", "string", "URL"), ("user_domain", "string", "User Domain"), ("os_name", "string", "OS Name"), ("os_version", "string", "OS Version"), ("architecture", "string", "Architecture"), ("registered_at", "string", "Registered At"), ("server_node_status_id", "integer", "Status -- id of the referenced server_node_status row (see list_server_node_status)")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_server_node".into(),
+            description: "Delete a Server Node row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Server Node row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_principal".into(),
+            description: "List Principal rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_principal".into(),
+            description: "Fetch one Principal row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Principal row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_principal".into(),
+            description: "Create a new Principal row.".into(),
+            input_schema: object_schema(&[("first_name", "string", "First"), ("last_name", "string", "Last"), ("username", "string", "Username"), ("email", "string", "Email"), ("principal_status_id", "integer", "Status -- id of the referenced principal_status row (see list_principal_status)"), ("created_date", "string", "Created"), ("last_login_date", "string", "Last Login")], &["first_name", "last_name", "username", "email", "principal_status_id", "created_date", "last_login_date"]),
+        },
+        ToolDef {
+            name: "update_principal".into(),
+            description: "Update an existing Principal row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Principal row to update."), ("first_name", "string", "First"), ("last_name", "string", "Last"), ("username", "string", "Username"), ("email", "string", "Email"), ("principal_status_id", "integer", "Status -- id of the referenced principal_status row (see list_principal_status)"), ("created_date", "string", "Created"), ("last_login_date", "string", "Last Login")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_principal".into(),
+            description: "Delete a Principal row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Principal row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_event_service".into(),
+            description: "List Events rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_event_service".into(),
+            description: "Fetch one Events row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Events row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_event_service".into(),
+            description: "Create a new Events row.".into(),
+            input_schema: object_schema(&[("event_type", "string", "Event Type"), ("objectname_filter", "string", "Object Filter"), ("methodname_filter", "string", "Method Filter"), ("script_id", "integer", "Script ID -- id of the referenced script row (see list_script)")], &["event_type", "objectname_filter", "methodname_filter", "script_id"]),
+        },
+        ToolDef {
+            name: "update_event_service".into(),
+            description: "Update an existing Events row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Events row to update."), ("event_type", "string", "Event Type"), ("objectname_filter", "string", "Object Filter"), ("methodname_filter", "string", "Method Filter"), ("script_id", "integer", "Script ID -- id of the referenced script row (see list_script)")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_event_service".into(),
+            description: "Delete a Events row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Events row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_process".into(),
+            description: "List Process rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_process".into(),
+            description: "Fetch one Process row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Process row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_process".into(),
+            description: "Create a new Process row.".into(),
+            input_schema: object_schema(&[("name", "string", "Name"), ("script_id", "integer", "Script -- id of the referenced script row (see list_script)")], &["name", "script_id"]),
+        },
+        ToolDef {
+            name: "update_process".into(),
+            description: "Update an existing Process row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Process row to update."), ("name", "string", "Name"), ("script_id", "integer", "Script -- id of the referenced script row (see list_script)")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_process".into(),
+            description: "Delete a Process row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Process row.")], &["id"]),
+        },
+
+        ToolDef {
             name: "list_test_result".into(),
             description: "List Test Result rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
             input_schema: object_schema(&[
@@ -486,6 +2522,151 @@ pub fn list_tools() -> Vec<ToolDef> {
             name: "delete_test_result".into(),
             description: "Delete a Test Result row.".into(),
             input_schema: object_schema(&[("id", "integer", "Primary key of the Test Result row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_principal_org".into(),
+            description: "List Principals rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_principal_org".into(),
+            description: "Fetch one Principals row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Principals row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_principal_org".into(),
+            description: "Create a new Principals row.".into(),
+            input_schema: object_schema(&[("org_id", "integer", "Organization ID -- id of the referenced org row (see list_org)"), ("principal_id", "integer", "Principal ID -- id of the referenced principal row (see list_principal)")], &["org_id", "principal_id"]),
+        },
+        ToolDef {
+            name: "update_principal_org".into(),
+            description: "Update an existing Principals row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Principals row to update."), ("org_id", "integer", "Organization ID -- id of the referenced org row (see list_org)"), ("principal_id", "integer", "Principal ID -- id of the referenced principal row (see list_principal)")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_principal_org".into(),
+            description: "Delete a Principals row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Principals row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_op_role_member".into(),
+            description: "List Operation Role Members rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_op_role_member".into(),
+            description: "Fetch one Operation Role Members row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Operation Role Members row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_op_role_member".into(),
+            description: "Create a new Operation Role Members row.".into(),
+            input_schema: object_schema(&[("principal_id", "integer", "Username -- id of the referenced principal row (see list_principal)"), ("op_role_id", "integer", "Role -- id of the referenced op_role row (see list_op_role)")], &["principal_id", "op_role_id"]),
+        },
+        ToolDef {
+            name: "update_op_role_member".into(),
+            description: "Update an existing Operation Role Members row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Operation Role Members row to update."), ("principal_id", "integer", "Username -- id of the referenced principal row (see list_principal)"), ("op_role_id", "integer", "Role -- id of the referenced op_role row (see list_op_role)")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_op_role_member".into(),
+            description: "Delete a Operation Role Members row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Operation Role Members row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_workflow".into(),
+            description: "List Workflow rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_workflow".into(),
+            description: "Fetch one Workflow row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Workflow row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_workflow".into(),
+            description: "Create a new Workflow row.".into(),
+            input_schema: object_schema(&[("workflow_type_id", "integer", "Type -- id of the referenced workflow_type row (see list_workflow_type)"), ("parent_id", "integer", "Parent -- id of the referenced workflow row (see list_workflow)"), ("name", "string", "Name"), ("seq", "integer", "Sequence"), ("server_node_id", "integer", "Agent -- id of the referenced server_node row (see list_server_node)"), ("process_id", "integer", "Process -- id of the referenced process row (see list_process)"), ("exec_status_id", "integer", "Status -- id of the referenced exec_status row (see list_exec_status)"), ("last_start_time", "string", "Last Start Time"), ("last_end_time", "string", "LastEnd Time"), ("schedule_id", "integer", "Schedule -- id of the referenced schedule row (see list_schedule)"), ("on_failure_action_id", "integer", "On Failure -- id of the referenced on_failure row (see list_on_failure)")], &["workflow_type_id", "parent_id", "name", "seq", "server_node_id", "process_id", "exec_status_id", "last_start_time", "last_end_time", "schedule_id", "on_failure_action_id"]),
+        },
+        ToolDef {
+            name: "update_workflow".into(),
+            description: "Update an existing Workflow row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Workflow row to update."), ("workflow_type_id", "integer", "Type -- id of the referenced workflow_type row (see list_workflow_type)"), ("parent_id", "integer", "Parent -- id of the referenced workflow row (see list_workflow)"), ("name", "string", "Name"), ("seq", "integer", "Sequence"), ("server_node_id", "integer", "Agent -- id of the referenced server_node row (see list_server_node)"), ("process_id", "integer", "Process -- id of the referenced process row (see list_process)"), ("exec_status_id", "integer", "Status -- id of the referenced exec_status row (see list_exec_status)"), ("last_start_time", "string", "Last Start Time"), ("last_end_time", "string", "LastEnd Time"), ("schedule_id", "integer", "Schedule -- id of the referenced schedule row (see list_schedule)"), ("on_failure_action_id", "integer", "On Failure -- id of the referenced on_failure row (see list_on_failure)")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_workflow".into(),
+            description: "Delete a Workflow row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Workflow row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_exec_log".into(),
+            description: "List Execution Log rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_exec_log".into(),
+            description: "Fetch one Execution Log row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Execution Log row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_exec_log".into(),
+            description: "Create a new Execution Log row.".into(),
+            input_schema: object_schema(&[("token", "string", "Token"), ("workflow_id", "integer", "Process -- id of the referenced workflow row (see list_workflow)"), ("start_time", "string", "Start Time"), ("end_time", "string", "End Time"), ("exec_status_id", "integer", "Status"), ("stdout", "string", "Stdout"), ("stderr", "string", "Stderr")], &["token", "workflow_id", "start_time", "end_time", "exec_status_id", "stdout", "stderr"]),
+        },
+        ToolDef {
+            name: "update_exec_log".into(),
+            description: "Update an existing Execution Log row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Execution Log row to update."), ("token", "string", "Token"), ("workflow_id", "integer", "Process -- id of the referenced workflow row (see list_workflow)"), ("start_time", "string", "Start Time"), ("end_time", "string", "End Time"), ("exec_status_id", "integer", "Status"), ("stdout", "string", "Stdout"), ("stderr", "string", "Stderr")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_exec_log".into(),
+            description: "Delete a Execution Log row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Execution Log row.")], &["id"]),
+        },
+
+        ToolDef {
+            name: "list_agent_tool_call".into(),
+            description: "List Agent Tool Calls rows, paged. Returns { total, offset, limit, rows }; pass offset to fetch the next page.".into(),
+            input_schema: object_schema(&[
+                ("limit", "integer", "Maximum rows to return (default 50, max 500)."),
+                ("offset", "integer", "Number of rows to skip before returning results (default 0)."),
+            ], &[]),
+        },
+        ToolDef {
+            name: "get_agent_tool_call".into(),
+            description: "Fetch one Agent Tool Calls row by id.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Agent Tool Calls row.")], &["id"]),
+        },
+        ToolDef {
+            name: "create_agent_tool_call".into(),
+            description: "Create a new Agent Tool Calls row.".into(),
+            input_schema: object_schema(&[("workflow_id", "integer", "Workflow -- id of the referenced workflow row (see list_workflow)"), ("seq", "integer", "Sequence"), ("tool_name", "string", "Tool Name"), ("args_json", "string", "Arguments"), ("result_json", "string", "Result"), ("is_error", "integer", "Error"), ("called_at", "string", "Called At")], &["workflow_id", "seq", "tool_name", "args_json", "result_json", "is_error", "called_at"]),
+        },
+        ToolDef {
+            name: "update_agent_tool_call".into(),
+            description: "Update an existing Agent Tool Calls row. Only the fields you pass are changed; omit any field to leave it as-is.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Agent Tool Calls row to update."), ("workflow_id", "integer", "Workflow -- id of the referenced workflow row (see list_workflow)"), ("seq", "integer", "Sequence"), ("tool_name", "string", "Tool Name"), ("args_json", "string", "Arguments"), ("result_json", "string", "Result"), ("is_error", "integer", "Error"), ("called_at", "string", "Called At")], &["id"]),
+        },
+        ToolDef {
+            name: "delete_agent_tool_call".into(),
+            description: "Delete a Agent Tool Calls row.".into(),
+            input_schema: object_schema(&[("id", "integer", "Primary key of the Agent Tool Calls row.")], &["id"]),
         },
     ];
     tools.extend(user_tool_defs());
@@ -615,6 +2796,1119 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, String> {
             let args: TestPlanGetArgs = parse_args(args)?;
             let mut ctx = LogicContext::for_id(args.id);
             object_exec("testplan", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_org" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("org", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_org" => {
+            let args: OrgGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("org", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_org" => {
+            let args: OrgCreateArgs = parse_args(args)?;
+            let mut o = domain::Org::new();
+
+            o.set_name(args.name);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("org", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_org" => {
+            let args: OrgUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("org", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Organization row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::Org::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("org", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_org" => {
+            let args: OrgGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("org", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_operation" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("operation", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_operation" => {
+            let args: OperationGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("operation", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_operation" => {
+            let args: OperationCreateArgs = parse_args(args)?;
+            let mut o = domain::Operation::new();
+
+            o.set_objectname(args.objectname);
+
+            o.set_methodname(args.methodname);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("operation", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_operation" => {
+            let args: OperationUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("operation", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Operations row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::Operation::from_base(record);
+
+            if let Some(v) = args.objectname {
+                o.set_objectname(v);
+            }
+
+            if let Some(v) = args.methodname {
+                o.set_methodname(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("operation", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_operation" => {
+            let args: OperationGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("operation", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_op_role" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("oprole", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_op_role" => {
+            let args: OpRoleGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("oprole", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_op_role" => {
+            let args: OpRoleCreateArgs = parse_args(args)?;
+            let mut o = domain::OpRole::new();
+
+            o.set_name(args.name);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("oprole", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_op_role" => {
+            let args: OpRoleUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("oprole", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Role row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::OpRole::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("oprole", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_op_role" => {
+            let args: OpRoleGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("oprole", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_cron_every" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("cronevery", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_cron_every" => {
+            let args: CronEveryGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("cronevery", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_cron_every" => {
+            let args: CronEveryCreateArgs = parse_args(args)?;
+            let mut o = domain::CronEvery::new();
+
+            o.set_name(args.name);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("cronevery", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_cron_every" => {
+            let args: CronEveryUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("cronevery", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no CronEvery row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::CronEvery::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("cronevery", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_cron_every" => {
+            let args: CronEveryGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("cronevery", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_cron_minute" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("cronminute", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_cron_minute" => {
+            let args: CronMinuteGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("cronminute", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_cron_minute" => {
+            let args: CronMinuteCreateArgs = parse_args(args)?;
+            let mut o = domain::CronMinute::new();
+
+            o.set_name(args.name);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("cronminute", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_cron_minute" => {
+            let args: CronMinuteUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("cronminute", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no CronMinute row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::CronMinute::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("cronminute", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_cron_minute" => {
+            let args: CronMinuteGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("cronminute", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_cron_hour" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("cronhour", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_cron_hour" => {
+            let args: CronHourGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("cronhour", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_cron_hour" => {
+            let args: CronHourCreateArgs = parse_args(args)?;
+            let mut o = domain::CronHour::new();
+
+            o.set_name(args.name);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("cronhour", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_cron_hour" => {
+            let args: CronHourUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("cronhour", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no CronHour row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::CronHour::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("cronhour", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_cron_hour" => {
+            let args: CronHourGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("cronhour", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_cron_dom" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("crondom", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_cron_dom" => {
+            let args: CronDomGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("crondom", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_cron_dom" => {
+            let args: CronDomCreateArgs = parse_args(args)?;
+            let mut o = domain::CronDom::new();
+
+            o.set_name(args.name);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("crondom", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_cron_dom" => {
+            let args: CronDomUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("crondom", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no CronDom row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::CronDom::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("crondom", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_cron_dom" => {
+            let args: CronDomGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("crondom", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_cron_month" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("cronmonth", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_cron_month" => {
+            let args: CronMonthGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("cronmonth", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_cron_month" => {
+            let args: CronMonthCreateArgs = parse_args(args)?;
+            let mut o = domain::CronMonth::new();
+
+            o.set_name(args.name);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("cronmonth", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_cron_month" => {
+            let args: CronMonthUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("cronmonth", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no CronMonth row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::CronMonth::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("cronmonth", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_cron_month" => {
+            let args: CronMonthGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("cronmonth", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_cron_dow" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("crondow", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_cron_dow" => {
+            let args: CronDowGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("crondow", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_cron_dow" => {
+            let args: CronDowCreateArgs = parse_args(args)?;
+            let mut o = domain::CronDow::new();
+
+            o.set_name(args.name);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("crondow", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_cron_dow" => {
+            let args: CronDowUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("crondow", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no CronDow row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::CronDow::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("crondow", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_cron_dow" => {
+            let args: CronDowGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("crondow", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_nav_menu" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("navmenu", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_nav_menu" => {
+            let args: NavMenuGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("navmenu", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_nav_menu" => {
+            let args: NavMenuCreateArgs = parse_args(args)?;
+            let mut o = domain::NavMenu::new();
+
+            o.set_parent_id(args.parent_id);
+
+            o.set_ordinal(args.ordinal);
+
+            o.set_name(args.name);
+
+            o.set_link(args.link);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("navmenu", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_nav_menu" => {
+            let args: NavMenuUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("navmenu", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Main Menu row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::NavMenu::from_base(record);
+
+            if let Some(v) = args.parent_id {
+                o.set_parent_id(v);
+            }
+
+            if let Some(v) = args.ordinal {
+                o.set_ordinal(v);
+            }
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            if let Some(v) = args.link {
+                o.set_link(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("navmenu", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_nav_menu" => {
+            let args: NavMenuGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("navmenu", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_data_source" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("datasource", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_data_source" => {
+            let args: DataSourceGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("datasource", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_data_source" => {
+            let args: DataSourceCreateArgs = parse_args(args)?;
+            let mut o = domain::DataSource::new();
+
+            o.set_name(args.name);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("datasource", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_data_source" => {
+            let args: DataSourceUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("datasource", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Data Source row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::DataSource::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("datasource", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_data_source" => {
+            let args: DataSourceGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("datasource", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_agent_status" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("agentstatus", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_agent_status" => {
+            let args: AgentStatusGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("agentstatus", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_agent_status" => {
+            let args: AgentStatusCreateArgs = parse_args(args)?;
+            let mut o = domain::AgentStatus::new();
+
+            o.set_name(args.name);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("agentstatus", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_agent_status" => {
+            let args: AgentStatusUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("agentstatus", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Agent Status row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::AgentStatus::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("agentstatus", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_agent_status" => {
+            let args: AgentStatusGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("agentstatus", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_on_failure" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("onfailure", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_on_failure" => {
+            let args: OnFailureGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("onfailure", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_on_failure" => {
+            let args: OnFailureCreateArgs = parse_args(args)?;
+            let mut o = domain::OnFailure::new();
+
+            o.set_action(args.action);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("onfailure", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_on_failure" => {
+            let args: OnFailureUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("onfailure", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no On Failure Code row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::OnFailure::from_base(record);
+
+            if let Some(v) = args.action {
+                o.set_action(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("onfailure", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_on_failure" => {
+            let args: OnFailureGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("onfailure", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_exec_status" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("execstatus", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_exec_status" => {
+            let args: ExecStatusGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("execstatus", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_exec_status" => {
+            let args: ExecStatusCreateArgs = parse_args(args)?;
+            let mut o = domain::ExecStatus::new();
+
+            o.set_name(args.name);
+
+            o.set_image(args.image);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("execstatus", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_exec_status" => {
+            let args: ExecStatusUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("execstatus", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Execution Status row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::ExecStatus::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            if let Some(v) = args.image {
+                o.set_image(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("execstatus", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_exec_status" => {
+            let args: ExecStatusGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("execstatus", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_server_node_status" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("servernodestatus", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_server_node_status" => {
+            let args: ServerNodeStatusGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("servernodestatus", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_server_node_status" => {
+            let args: ServerNodeStatusCreateArgs = parse_args(args)?;
+            let mut o = domain::ServerNodeStatus::new();
+
+            o.set_name(args.name);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("servernodestatus", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_server_node_status" => {
+            let args: ServerNodeStatusUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("servernodestatus", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Server Node Status row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::ServerNodeStatus::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("servernodestatus", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_server_node_status" => {
+            let args: ServerNodeStatusGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("servernodestatus", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_script_type" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("scripttype", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_script_type" => {
+            let args: ScriptTypeGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("scripttype", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_script_type" => {
+            let args: ScriptTypeCreateArgs = parse_args(args)?;
+            let mut o = domain::ScriptType::new();
+
+            o.set_name(args.name);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("scripttype", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_script_type" => {
+            let args: ScriptTypeUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("scripttype", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Script Type row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::ScriptType::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("scripttype", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_script_type" => {
+            let args: ScriptTypeGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("scripttype", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_server_node_type" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("servernodetype", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_server_node_type" => {
+            let args: ServerNodeTypeGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("servernodetype", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_server_node_type" => {
+            let args: ServerNodeTypeCreateArgs = parse_args(args)?;
+            let mut o = domain::ServerNodeType::new();
+
+            o.set_name(args.name);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("servernodetype", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_server_node_type" => {
+            let args: ServerNodeTypeUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("servernodetype", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Server Node Type row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::ServerNodeType::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("servernodetype", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_server_node_type" => {
+            let args: ServerNodeTypeGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("servernodetype", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_workflow_type" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("workflowtype", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_workflow_type" => {
+            let args: WorkflowTypeGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("workflowtype", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_workflow_type" => {
+            let args: WorkflowTypeCreateArgs = parse_args(args)?;
+            let mut o = domain::WorkflowType::new();
+
+            o.set_name(args.name);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("workflowtype", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_workflow_type" => {
+            let args: WorkflowTypeUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("workflowtype", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Workflow Type row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::WorkflowType::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("workflowtype", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_workflow_type" => {
+            let args: WorkflowTypeGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("workflowtype", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_principal_status" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("principalstatus", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_principal_status" => {
+            let args: PrincipalStatusGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("principalstatus", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_principal_status" => {
+            let args: PrincipalStatusCreateArgs = parse_args(args)?;
+            let mut o = domain::PrincipalStatus::new();
+
+            o.set_name(args.name);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("principalstatus", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_principal_status" => {
+            let args: PrincipalStatusUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("principalstatus", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Principal Status row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::PrincipalStatus::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("principalstatus", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_principal_status" => {
+            let args: PrincipalStatusGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("principalstatus", "delete", &mut ctx).map_err(to_tool_error)
         }
 
         "list_test_case" => {
@@ -803,6 +4097,678 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, String> {
             object_exec("testrun", "delete", &mut ctx).map_err(to_tool_error)
         }
 
+        "list_op_role_map" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("oprolemap", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_op_role_map" => {
+            let args: OpRoleMapGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("oprolemap", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_op_role_map" => {
+            let args: OpRoleMapCreateArgs = parse_args(args)?;
+            let mut o = domain::OpRoleMap::new();
+
+            o.set_op_id(args.op_id);
+
+            o.set_op_role_id(args.op_role_id);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("oprolemap", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_op_role_map" => {
+            let args: OpRoleMapUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("oprolemap", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Operation Group Map row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::OpRoleMap::from_base(record);
+
+            if let Some(v) = args.op_id {
+                o.set_op_id(v);
+            }
+
+            if let Some(v) = args.op_role_id {
+                o.set_op_role_id(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("oprolemap", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_op_role_map" => {
+            let args: OpRoleMapGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("oprolemap", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_schedule" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("schedule", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_schedule" => {
+            let args: ScheduleGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("schedule", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_schedule" => {
+            let args: ScheduleCreateArgs = parse_args(args)?;
+            let mut o = domain::Schedule::new();
+
+            o.set_name(args.name);
+
+            o.set_cron_every_id(args.cron_every_id);
+
+            o.set_cron_minute_id(args.cron_minute_id);
+
+            o.set_cron_hour_id(args.cron_hour_id);
+
+            o.set_cron_dom_id(args.cron_dom_id);
+
+            o.set_cron_month_id(args.cron_month_id);
+
+            o.set_cron_dow_id(args.cron_dow_id);
+
+            o.set_schedule_label(args.schedule_label);
+
+            o.set_next_run_time(chrono::NaiveDateTime::parse_from_str(&args.next_run_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'next_run_time': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+
+            o.set_last_run_time(chrono::NaiveDateTime::parse_from_str(&args.last_run_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'last_run_time': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("schedule", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_schedule" => {
+            let args: ScheduleUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("schedule", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Schedule row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::Schedule::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            if let Some(v) = args.cron_every_id {
+                o.set_cron_every_id(v);
+            }
+
+            if let Some(v) = args.cron_minute_id {
+                o.set_cron_minute_id(v);
+            }
+
+            if let Some(v) = args.cron_hour_id {
+                o.set_cron_hour_id(v);
+            }
+
+            if let Some(v) = args.cron_dom_id {
+                o.set_cron_dom_id(v);
+            }
+
+            if let Some(v) = args.cron_month_id {
+                o.set_cron_month_id(v);
+            }
+
+            if let Some(v) = args.cron_dow_id {
+                o.set_cron_dow_id(v);
+            }
+
+            if let Some(v) = args.schedule_label {
+                o.set_schedule_label(v);
+            }
+
+            if let Some(v) = args.next_run_time {
+                o.set_next_run_time(chrono::NaiveDateTime::parse_from_str(&v, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'next_run_time': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+            }
+
+            if let Some(v) = args.last_run_time {
+                o.set_last_run_time(chrono::NaiveDateTime::parse_from_str(&v, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'last_run_time': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("schedule", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_schedule" => {
+            let args: ScheduleGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("schedule", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_sql" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("sql", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_sql" => {
+            let args: SqlGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("sql", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_sql" => {
+            let args: SqlCreateArgs = parse_args(args)?;
+            let mut o = domain::Sql::new();
+
+            o.set_name(args.name);
+
+            o.set_data_source_id(args.data_source_id);
+
+            o.set_sql_text(args.sql_text);
+
+            o.set_description(args.description);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("sql", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_sql" => {
+            let args: SqlUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("sql", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Query row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::Sql::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            if let Some(v) = args.data_source_id {
+                o.set_data_source_id(v);
+            }
+
+            if let Some(v) = args.sql_text {
+                o.set_sql_text(v);
+            }
+
+            if let Some(v) = args.description {
+                o.set_description(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("sql", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_sql" => {
+            let args: SqlGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("sql", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_script" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("script", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_script" => {
+            let args: ScriptGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("script", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_script" => {
+            let args: ScriptCreateArgs = parse_args(args)?;
+            let mut o = domain::Script::new();
+
+            o.set_name(args.name);
+
+            o.set_source(args.source);
+
+            o.set_script_type_id(args.script_type_id);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("script", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_script" => {
+            let args: ScriptUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("script", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Scripts row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::Script::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            if let Some(v) = args.source {
+                o.set_source(v);
+            }
+
+            if let Some(v) = args.script_type_id {
+                o.set_script_type_id(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("script", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_script" => {
+            let args: ScriptGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("script", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_server_node" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("servernode", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_server_node" => {
+            let args: ServerNodeGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("servernode", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_server_node" => {
+            let args: ServerNodeCreateArgs = parse_args(args)?;
+            let mut o = domain::ServerNode::new();
+
+            o.set_server_node_type_id(args.server_node_type_id);
+
+            o.set_hostname(args.hostname);
+
+            o.set_ip_address(args.ip_address);
+
+            o.set_port(args.port);
+
+            o.set_username(args.username);
+
+            o.set_url(args.url);
+
+            o.set_user_domain(args.user_domain);
+
+            o.set_os_name(args.os_name);
+
+            o.set_os_version(args.os_version);
+
+            o.set_architecture(args.architecture);
+
+            o.set_registered_at(chrono::NaiveDateTime::parse_from_str(&args.registered_at, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'registered_at': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+
+            o.set_server_node_status_id(args.server_node_status_id);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("servernode", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_server_node" => {
+            let args: ServerNodeUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("servernode", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Server Node row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::ServerNode::from_base(record);
+
+            if let Some(v) = args.server_node_type_id {
+                o.set_server_node_type_id(v);
+            }
+
+            if let Some(v) = args.hostname {
+                o.set_hostname(v);
+            }
+
+            if let Some(v) = args.ip_address {
+                o.set_ip_address(v);
+            }
+
+            if let Some(v) = args.port {
+                o.set_port(v);
+            }
+
+            if let Some(v) = args.username {
+                o.set_username(v);
+            }
+
+            if let Some(v) = args.url {
+                o.set_url(v);
+            }
+
+            if let Some(v) = args.user_domain {
+                o.set_user_domain(v);
+            }
+
+            if let Some(v) = args.os_name {
+                o.set_os_name(v);
+            }
+
+            if let Some(v) = args.os_version {
+                o.set_os_version(v);
+            }
+
+            if let Some(v) = args.architecture {
+                o.set_architecture(v);
+            }
+
+            if let Some(v) = args.registered_at {
+                o.set_registered_at(chrono::NaiveDateTime::parse_from_str(&v, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'registered_at': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+            }
+
+            if let Some(v) = args.server_node_status_id {
+                o.set_server_node_status_id(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("servernode", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_server_node" => {
+            let args: ServerNodeGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("servernode", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_principal" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("principal", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_principal" => {
+            let args: PrincipalGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("principal", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_principal" => {
+            let args: PrincipalCreateArgs = parse_args(args)?;
+            let mut o = domain::Principal::new();
+
+            o.set_first_name(args.first_name);
+
+            o.set_last_name(args.last_name);
+
+            o.set_username(args.username);
+
+            o.set_email(args.email);
+
+            o.set_principal_status_id(args.principal_status_id);
+
+            o.set_created_date(chrono::NaiveDateTime::parse_from_str(&args.created_date, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'created_date': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+
+            o.set_last_login_date(chrono::NaiveDateTime::parse_from_str(&args.last_login_date, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'last_login_date': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("principal", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_principal" => {
+            let args: PrincipalUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("principal", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Principal row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::Principal::from_base(record);
+
+            if let Some(v) = args.first_name {
+                o.set_first_name(v);
+            }
+
+            if let Some(v) = args.last_name {
+                o.set_last_name(v);
+            }
+
+            if let Some(v) = args.username {
+                o.set_username(v);
+            }
+
+            if let Some(v) = args.email {
+                o.set_email(v);
+            }
+
+            if let Some(v) = args.principal_status_id {
+                o.set_principal_status_id(v);
+            }
+
+            if let Some(v) = args.created_date {
+                o.set_created_date(chrono::NaiveDateTime::parse_from_str(&v, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'created_date': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+            }
+
+            if let Some(v) = args.last_login_date {
+                o.set_last_login_date(chrono::NaiveDateTime::parse_from_str(&v, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'last_login_date': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("principal", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_principal" => {
+            let args: PrincipalGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("principal", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_event_service" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("eventservice", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_event_service" => {
+            let args: EventServiceGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("eventservice", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_event_service" => {
+            let args: EventServiceCreateArgs = parse_args(args)?;
+            let mut o = domain::EventService::new();
+
+            o.set_event_type(args.event_type);
+
+            o.set_objectname_filter(args.objectname_filter);
+
+            o.set_methodname_filter(args.methodname_filter);
+
+            o.set_script_id(args.script_id);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("eventservice", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_event_service" => {
+            let args: EventServiceUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("eventservice", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Events row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::EventService::from_base(record);
+
+            if let Some(v) = args.event_type {
+                o.set_event_type(v);
+            }
+
+            if let Some(v) = args.objectname_filter {
+                o.set_objectname_filter(v);
+            }
+
+            if let Some(v) = args.methodname_filter {
+                o.set_methodname_filter(v);
+            }
+
+            if let Some(v) = args.script_id {
+                o.set_script_id(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("eventservice", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_event_service" => {
+            let args: EventServiceGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("eventservice", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_process" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("process", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_process" => {
+            let args: ProcessGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("process", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_process" => {
+            let args: ProcessCreateArgs = parse_args(args)?;
+            let mut o = domain::Process::new();
+
+            o.set_name(args.name);
+
+            o.set_script_id(args.script_id);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("process", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_process" => {
+            let args: ProcessUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("process", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Process row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::Process::from_base(record);
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            if let Some(v) = args.script_id {
+                o.set_script_id(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("process", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_process" => {
+            let args: ProcessGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("process", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
         "list_test_result" => {
             let ListArgs { limit, offset } = parse_args(args)?;
             let mut ctx = LogicContext::new();
@@ -894,6 +4860,435 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, String> {
             let args: TestResultGetArgs = parse_args(args)?;
             let mut ctx = LogicContext::for_id(args.id);
             object_exec("testresult", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_principal_org" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("principalorg", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_principal_org" => {
+            let args: PrincipalOrgGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("principalorg", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_principal_org" => {
+            let args: PrincipalOrgCreateArgs = parse_args(args)?;
+            let mut o = domain::PrincipalOrg::new();
+
+            o.set_org_id(args.org_id);
+
+            o.set_principal_id(args.principal_id);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("principalorg", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_principal_org" => {
+            let args: PrincipalOrgUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("principalorg", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Principals row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::PrincipalOrg::from_base(record);
+
+            if let Some(v) = args.org_id {
+                o.set_org_id(v);
+            }
+
+            if let Some(v) = args.principal_id {
+                o.set_principal_id(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("principalorg", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_principal_org" => {
+            let args: PrincipalOrgGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("principalorg", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_op_role_member" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("oprolemember", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_op_role_member" => {
+            let args: OpRoleMemberGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("oprolemember", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_op_role_member" => {
+            let args: OpRoleMemberCreateArgs = parse_args(args)?;
+            let mut o = domain::OpRoleMember::new();
+
+            o.set_principal_id(args.principal_id);
+
+            o.set_op_role_id(args.op_role_id);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("oprolemember", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_op_role_member" => {
+            let args: OpRoleMemberUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("oprolemember", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Operation Role Members row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::OpRoleMember::from_base(record);
+
+            if let Some(v) = args.principal_id {
+                o.set_principal_id(v);
+            }
+
+            if let Some(v) = args.op_role_id {
+                o.set_op_role_id(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("oprolemember", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_op_role_member" => {
+            let args: OpRoleMemberGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("oprolemember", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_workflow" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("workflow", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_workflow" => {
+            let args: WorkflowGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("workflow", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_workflow" => {
+            let args: WorkflowCreateArgs = parse_args(args)?;
+            let mut o = domain::Workflow::new();
+
+            o.set_workflow_type_id(args.workflow_type_id);
+
+            o.set_parent_id(args.parent_id);
+
+            o.set_name(args.name);
+
+            o.set_seq(args.seq);
+
+            o.set_server_node_id(args.server_node_id);
+
+            o.set_process_id(args.process_id);
+
+            o.set_exec_status_id(args.exec_status_id);
+
+            o.set_last_start_time(chrono::NaiveDateTime::parse_from_str(&args.last_start_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'last_start_time': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+
+            o.set_last_end_time(chrono::NaiveDateTime::parse_from_str(&args.last_end_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'last_end_time': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+
+            o.set_schedule_id(args.schedule_id);
+
+            o.set_on_failure_action_id(args.on_failure_action_id);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("workflow", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_workflow" => {
+            let args: WorkflowUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("workflow", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Workflow row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::Workflow::from_base(record);
+
+            if let Some(v) = args.workflow_type_id {
+                o.set_workflow_type_id(v);
+            }
+
+            if let Some(v) = args.parent_id {
+                o.set_parent_id(v);
+            }
+
+            if let Some(v) = args.name {
+                o.set_name(v);
+            }
+
+            if let Some(v) = args.seq {
+                o.set_seq(v);
+            }
+
+            if let Some(v) = args.server_node_id {
+                o.set_server_node_id(v);
+            }
+
+            if let Some(v) = args.process_id {
+                o.set_process_id(v);
+            }
+
+            if let Some(v) = args.exec_status_id {
+                o.set_exec_status_id(v);
+            }
+
+            if let Some(v) = args.last_start_time {
+                o.set_last_start_time(chrono::NaiveDateTime::parse_from_str(&v, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'last_start_time': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+            }
+
+            if let Some(v) = args.last_end_time {
+                o.set_last_end_time(chrono::NaiveDateTime::parse_from_str(&v, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'last_end_time': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+            }
+
+            if let Some(v) = args.schedule_id {
+                o.set_schedule_id(v);
+            }
+
+            if let Some(v) = args.on_failure_action_id {
+                o.set_on_failure_action_id(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("workflow", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_workflow" => {
+            let args: WorkflowGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("workflow", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_exec_log" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("execlog", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_exec_log" => {
+            let args: ExecLogGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("execlog", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_exec_log" => {
+            let args: ExecLogCreateArgs = parse_args(args)?;
+            let mut o = domain::ExecLog::new();
+
+            o.set_token(args.token);
+
+            o.set_workflow_id(args.workflow_id);
+
+            o.set_start_time(chrono::NaiveDateTime::parse_from_str(&args.start_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'start_time': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+
+            o.set_end_time(chrono::NaiveDateTime::parse_from_str(&args.end_time, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'end_time': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+
+            o.set_exec_status_id(args.exec_status_id);
+
+            o.set_stdout(args.stdout);
+
+            o.set_stderr(args.stderr);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("execlog", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_exec_log" => {
+            let args: ExecLogUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("execlog", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Execution Log row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::ExecLog::from_base(record);
+
+            if let Some(v) = args.token {
+                o.set_token(v);
+            }
+
+            if let Some(v) = args.workflow_id {
+                o.set_workflow_id(v);
+            }
+
+            if let Some(v) = args.start_time {
+                o.set_start_time(chrono::NaiveDateTime::parse_from_str(&v, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'start_time': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+            }
+
+            if let Some(v) = args.end_time {
+                o.set_end_time(chrono::NaiveDateTime::parse_from_str(&v, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'end_time': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+            }
+
+            if let Some(v) = args.exec_status_id {
+                o.set_exec_status_id(v);
+            }
+
+            if let Some(v) = args.stdout {
+                o.set_stdout(v);
+            }
+
+            if let Some(v) = args.stderr {
+                o.set_stderr(v);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("execlog", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_exec_log" => {
+            let args: ExecLogGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("execlog", "delete", &mut ctx).map_err(to_tool_error)
+        }
+
+        "list_agent_tool_call" => {
+            let ListArgs { limit, offset } = parse_args(args)?;
+            let mut ctx = LogicContext::new();
+            object_exec("agenttoolcall", "select", &mut ctx).map(|all| page_rows(all, limit, offset)).map_err(to_tool_error)
+        }
+        "get_agent_tool_call" => {
+            let args: AgentToolCallGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("agenttoolcall", "get", &mut ctx).map_err(to_tool_error)
+        }
+        "create_agent_tool_call" => {
+            let args: AgentToolCallCreateArgs = parse_args(args)?;
+            let mut o = domain::AgentToolCall::new();
+
+            o.set_workflow_id(args.workflow_id);
+
+            o.set_seq(args.seq);
+
+            o.set_tool_name(args.tool_name);
+
+            o.set_args_json(args.args_json);
+
+            o.set_result_json(args.result_json);
+
+            o.set_is_error(args.is_error);
+
+            o.set_called_at(chrono::NaiveDateTime::parse_from_str(&args.called_at, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'called_at': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+
+            let mut ctx = LogicContext::for_record(o.base);
+            object_exec("agenttoolcall", "put", &mut ctx).map_err(to_tool_error)
+        }
+        "update_agent_tool_call" => {
+            let args: AgentToolCallUpdateArgs = parse_args(args)?;
+            let id = args.id;
+            // A partial update merged onto the current row server-side,
+            // rather than requiring the caller to resend every column: an
+            // LLM is good at "change the industry to Finance" but unreliable
+            // at byte-exact-replaying a decimal or timestamp field it only
+            // ever saw rendered as JSON. Fetching the row here and only
+            // overwriting fields the caller actually provided removes that
+            // failure mode: an untouched field is never round-tripped
+            // through the model at all.
+            let mut get_ctx = LogicContext::for_id(id);
+            let current = object_exec("agenttoolcall", "get", &mut get_ctx).map_err(to_tool_error)?;
+            if current.is_null() {
+                return Err(format!("no Agent Tool Calls row with id {}", id));
+            }
+            let mut record = BaseObject::new();
+            if let Value::Object(map) = current {
+                for (k, v) in map {
+                    record.set(&k, v);
+                }
+            }
+            let mut o = domain::AgentToolCall::from_base(record);
+
+            if let Some(v) = args.workflow_id {
+                o.set_workflow_id(v);
+            }
+
+            if let Some(v) = args.seq {
+                o.set_seq(v);
+            }
+
+            if let Some(v) = args.tool_name {
+                o.set_tool_name(v);
+            }
+
+            if let Some(v) = args.args_json {
+                o.set_args_json(v);
+            }
+
+            if let Some(v) = args.result_json {
+                o.set_result_json(v);
+            }
+
+            if let Some(v) = args.is_error {
+                o.set_is_error(v);
+            }
+
+            if let Some(v) = args.called_at {
+                o.set_called_at(chrono::NaiveDateTime::parse_from_str(&v, "%Y-%m-%dT%H:%M:%S%.f").map_err(|e| format!("field 'called_at': invalid timestamp (want YYYY-MM-DDTHH:MM:SS, e.g. 2026-01-15T00:00:00): {}", e))?);
+            }
+
+            let mut ctx = LogicContext::for_record(o.base);
+            ctx.set_arg("id", Value::from(id));
+            object_exec("agenttoolcall", "update", &mut ctx).map_err(to_tool_error)
+        }
+        "delete_agent_tool_call" => {
+            let args: AgentToolCallGetArgs = parse_args(args)?;
+            let mut ctx = LogicContext::for_id(args.id);
+            object_exec("agenttoolcall", "delete", &mut ctx).map_err(to_tool_error)
         }
         other => match user_call_tool(other, args) {
             Some(result) => result,

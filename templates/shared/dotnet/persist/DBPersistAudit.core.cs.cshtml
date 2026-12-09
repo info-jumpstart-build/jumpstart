@@ -108,6 +108,7 @@ namespace @Model.Name
                 if (baseObject.getRwk().Count <= 0) throw new Exception(baseObject.GetType().Name + ".rwk list is empty. DBPersist.put(BaseObject) requires at least one attribute in the rwk list.");
 
                 DBPersist.exprSql(baseObject, baseObject.getRwk(), " and ", expression, connectionName);
+                if (expression.Length == 0) throw new Exception(baseObject.GetType().Name + ": " + string.Join(", ", baseObject.getRwk()) + " is required.");
 
                 BaseObject filter = new BaseObject();
                 filter["schemaName"] = baseObject.schemaName;

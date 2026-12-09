@@ -164,6 +164,12 @@ export default function EditOperation() {
   const [historyList, setHistoryList] = useState<OperationHistory[] | null>(null);
   const [enumOptions, setEnumOptions] = useState({} as { [key: string]: EnumOption[] });
   const [activeTab, setActiveTab] = useState(0);
+  // A failed save used to be invisible -- the catch below only logged to the
+  // console, and the unconditional navigate() after it sent the user back to
+  // the list looking exactly like a successful save. Track the message so
+  // the form can show it and, critically, stay put instead of navigating
+  // away on failure.
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [activeChildTab, setActiveChildTab] = useState(0);
   const [oprole_op_role_Options, set_oprole_op_role_Options] = useState<MapOption[] | null>(null);
   const [oprole_op_role_Checked, set_oprole_op_role_Checked] = useState<Set<number>>(() => new Set());
@@ -247,28 +253,38 @@ export default function EditOperation() {
   // annotation -- same bare-generic issue as elsewhere in this file.
   const handleSubmit: FormEventHandler = async (e) => {
     e.preventDefault();
+    setSaveError(null);
     try {
       if (id == null) {
         await api.post<Operation>("/api/operation", formData);
       } else {
         await api.put<Operation>(`/api/operation/${id}`, formData);
-
-        // Apply every map-relationship checklist alongside the object save --
-        // only meaningful for an existing record, since a brand-new record
-        // has no checklist to have edited yet (mirrors the Delete button
-        // above, and the child-relationship tabs, which are likewise only
-        // loaded once id is known).
-        try {
-          await api.put<void>(
-            `/api/operation/${id}/map/oprole_op_role`,
-            Array.from(oprole_op_role_Checked),
-          );
-        } catch (err) {
-          console.error("EditOperation: error saving oprole_op_role map", err);
-        }
       }
     } catch (err) {
+      // Stay on the form and show why -- navigating away here (the previous
+      // behavior) made a failed save look identical to a successful one,
+      // with the real reason only ever reaching the browser console.
       console.error("EditOperation: error saving operation", err);
+      setSaveError(err instanceof Error ? err.message : String(err));
+      return;
+    }
+
+    // Apply every map-relationship checklist alongside the object save --
+    // only meaningful for an existing record, since a brand-new record has
+    // no checklist to have edited yet (mirrors the Delete button above, and
+    // the child-relationship tabs, which are likewise only loaded once id is
+    // known).
+    if (id != null) {
+      try {
+        await api.put<void>(
+          `/api/operation/${id}/map/oprole_op_role`,
+          Array.from(oprole_op_role_Checked),
+        );
+      } catch (err) {
+        console.error("EditOperation: error saving oprole_op_role map", err);
+        setSaveError(err instanceof Error ? err.message : String(err));
+        return;
+      }
     }
     navigate(returnUrl ?? "/operation");
   };
@@ -309,6 +325,11 @@ export default function EditOperation() {
 
   const editTabContent: ReactNode = (
     <form onSubmit={handleSubmit}>
+      {saveError && (
+        <div className="alert alert-danger" role="alert">
+          {saveError}
+        </div>
+      )}
       <div className="form-group">
         <table className="table table-borderless">
           <tbody>

@@ -136,6 +136,12 @@ export default function EditDataSource() {
   const [historyList, setHistoryList] = useState<DataSourceHistory[] | null>(null);
   const [enumOptions, setEnumOptions] = useState({} as { [key: string]: EnumOption[] });
   const [activeTab, setActiveTab] = useState(0);
+  // A failed save used to be invisible -- the catch below only logged to the
+  // console, and the unconditional navigate() after it sent the user back to
+  // the list looking exactly like a successful save. Track the message so
+  // the form can show it and, critically, stay put instead of navigating
+  // away on failure.
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // Loads the record (plus history/children) when editing an existing row;
   // resets to a blank record when navigating to the "create" route.
@@ -201,21 +207,22 @@ export default function EditDataSource() {
   // annotation -- same bare-generic issue as elsewhere in this file.
   const handleSubmit: FormEventHandler = async (e) => {
     e.preventDefault();
+    setSaveError(null);
     try {
       if (id == null) {
         await api.post<DataSource>("/api/datasource", formData);
       } else {
         await api.put<DataSource>(`/api/datasource/${id}`, formData);
-
-        // Apply every map-relationship checklist alongside the object save --
-        // only meaningful for an existing record, since a brand-new record
-        // has no checklist to have edited yet (mirrors the Delete button
-        // above, and the child-relationship tabs, which are likewise only
-        // loaded once id is known).
       }
     } catch (err) {
+      // Stay on the form and show why -- navigating away here (the previous
+      // behavior) made a failed save look identical to a successful one,
+      // with the real reason only ever reaching the browser console.
       console.error("EditDataSource: error saving datasource", err);
+      setSaveError(err instanceof Error ? err.message : String(err));
+      return;
     }
+
     navigate(returnUrl ?? "/datasource");
   };
 
@@ -255,6 +262,11 @@ export default function EditDataSource() {
 
   const editTabContent: ReactNode = (
     <form onSubmit={handleSubmit}>
+      {saveError && (
+        <div className="alert alert-danger" role="alert">
+          {saveError}
+        </div>
+      )}
       <div className="form-group">
         <table className="table table-borderless">
           <tbody>

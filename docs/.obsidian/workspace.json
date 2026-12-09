@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "rust/llm-chat.md",
+                "file": "metadata.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "llm-chat"
+              "title": "metadata"
             }
           }
         ]
@@ -115,7 +115,7 @@
             "state": {
               "type": "outgoing-link",
               "state": {
-                "file": "rust/llm-chat.md",
+                "file": "metadata.md",
                 "linksCollapsed": false,
                 "unlinkedCollapsed": true
               },
@@ -187,26 +187,27 @@
   },
   "active": "8a6fb12eb70cbc09",
   "lastOpenFiles": [
+    "index.md",
+    "metadata.md",
+    "generator.md",
+    "getting-started.md",
+    "generated-application/index.md",
+    "rust/index.md",
+    "rust/llm-chat.md",
     "PLAN.md",
     "plan.txt",
     "rust/mcp-server.md",
     "generated-application/mcp-server.md",
-    "getting-started.md",
-    "index.md",
     "operations.md",
-    "metadata.md",
-    "generator.md",
     "auth0-m2m.md",
     "rust/scripting.md",
     "generated-application/scheduling-server.md",
     "auth0-setup.md",
     "namespace.json.example",
     "jumpstart.json.example",
-    "generated-application/index.md",
     "rust/migration-summary.md",
     "rust-test-cases.csv",
     "rust/logic-dispatch.md",
-    "rust/index.md",
     "rust",
     "generated-application/database.md"
   ]

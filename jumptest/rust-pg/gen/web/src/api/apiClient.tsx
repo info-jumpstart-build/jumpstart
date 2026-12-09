@@ -38,7 +38,16 @@ function createApiClient(baseUrl: string, getAccessToken: () => Promise<string |
     });
 
     if (!response.ok) {
-      throw new Error(`${init?.method ?? "GET"} ${path} failed: ${response.status} ${response.statusText}`);
+      // The server's error body (set by api's error_response) is plain text
+      // with the actual LogicError message -- e.g. "Principal x is not
+      // authorized for Schedule.put." or a DB error -- not just a status
+      // code. Fold it into the thrown message so a failed save surfaces the
+      // real reason (to whoever logs/displays err.message) instead of just
+      // "403 Forbidden".
+      const detail = await response.text().catch(() => "");
+      throw new Error(
+        `${init?.method ?? "GET"} ${path} failed: ${response.status} ${response.statusText}${detail ? ` - ${detail}` : ""}`,
+      );
     }
 
     if (response.status === 204) {

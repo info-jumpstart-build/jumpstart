@@ -163,6 +163,16 @@ impl DBPersist {
                 )));
             }
             let expression = Self::expr_sql(obj.base(), &rwk, " and ", connection_name);
+            if expression.is_empty() {
+                // expr_sql skips null/blank values; with every rwk attribute
+                // blank there's no key to match on (and the SQL would be
+                // `where  and is_active=1`), so report the missing field.
+                return Err(PersistError::Db(format!(
+                    "{}: {} is required.",
+                    obj.base().domain_name,
+                    rwk.join(", ")
+                )));
+            }
             let sql = format!(
                 "select * from {} where {} and is_active=1",
                 provider.format_table_name(&format!(
