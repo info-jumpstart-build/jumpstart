@@ -1,0 +1,5 @@
+&at;echo off
+REM Runs the import tool (built into bin\tools\import) with the caller's arguments
+REM and working directory, e.g.:  import --table customer ...
+dotnet "%~dp0tools\import\import.dll" %*
+exit /b %ERRORLEVEL%

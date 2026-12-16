@@ -14,15 +14,19 @@ END
 
 GO
 
--- Create a user in the database for the login (only if it doesn't exist)
+-- Create a user in the database for the login -- only when a SQL login of that
+-- name exists (none does under trusted/Windows authentication) and the user
+-- doesn't already exist.
 USE [@Model.Name];
-IF NOT EXISTS (SELECT name FROM sys.database_principals WHERE name = '@Model.Name')
+IF EXISTS (SELECT name FROM sys.server_principals WHERE name = '@Model.Name')
+   AND NOT EXISTS (SELECT name FROM sys.database_principals WHERE name = '@Model.Name')
 BEGIN
     CREATE USER [@Model.Name] FOR LOGIN [@Model.Name];
 END
 
 -- Grant db_owner role to the user (this will work even if user already exists)
-IF NOT EXISTS (SELECT 1 FROM sys.database_role_members drm
+IF EXISTS (SELECT name FROM sys.database_principals WHERE name = '@Model.Name')
+   AND NOT EXISTS (SELECT 1 FROM sys.database_role_members drm
                INNER JOIN sys.database_principals dp ON drm.member_principal_id = dp.principal_id
                INNER JOIN sys.database_principals rp ON drm.role_principal_id = rp.principal_id
                WHERE dp.name = '@Model.Name' AND rp.name = 'db_owner')
@@ -79,8 +83,6 @@ END
 GO
 
 use [@Model.Name];
-
-CREATE SCHEMA core;
 GO
 
 CREATE TABLE core.log (

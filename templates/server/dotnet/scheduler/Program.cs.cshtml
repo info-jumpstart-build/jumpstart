@@ -176,7 +176,7 @@ app.Lifetime.ApplicationStopping.Register(() =>
     {
         Console.WriteLine("Warning: Health monitor thread did not complete within timeout");
     }
-    ServerNode serverNode = @(Model.Namespace).core.SchedulerLogic.ThisServerNode;
+    ServerNode? serverNode = @(Model.Namespace).core.SchedulerLogic.ThisServerNode;
     if (serverNode != null && serverNode.id > 0)
     {
         @(Model.Namespace).core.SchedulerLogic.Create().unregister(serverNode.id);

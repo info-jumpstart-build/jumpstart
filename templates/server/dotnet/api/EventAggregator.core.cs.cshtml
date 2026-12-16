@@ -62,7 +62,7 @@ namespace @(Model.Namespace)
         /// Redeems (and invalidates) a ticket, returning the identity it was
         /// minted for, or null if the ticket is unknown, already used, or expired.
         /// </summary>
-        public string RedeemStreamTicket(string ticket)
+        public string? RedeemStreamTicket(string ticket)
         {
             PruneExpiredStreamTickets();
             if (!string.IsNullOrEmpty(ticket)
@@ -150,9 +150,9 @@ namespace @(Model.Namespace)
     /// </summary>
     public class PropertyUpdateMessage
     {
-        public string DomainObjectName { get; set; }
+        public string DomainObjectName { get; set; } = "";
         public long InstanceId { get; set; }
-        public string JsonData { get; set; }
+        public string JsonData { get; set; } = "";
         public DateTime Timestamp { get; set; }
     }
 }

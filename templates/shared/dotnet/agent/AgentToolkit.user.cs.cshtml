@@ -1,0 +1,37 @@
+// Hand-written custom agent tools -- add your own ToolDefs here alongside the
+// generated list_/get_/create_/update_/delete_ tools for each domain object.
+// This file is created once (FORCE=FALSE) and never overwritten by
+// regeneration, so it's safe to edit.
+//
+// AddUserTools() is appended to the tool catalog every caller (the chat
+// sidebar, an autonomous Agent script) sees; CallUserTool() is tried whenever
+// a call doesn't match a generated tool name -- set `result` to handle it.
+// Both run in the caller's own async context, same as every generated tool,
+// so RBAC applies to whatever logic calls you make here.
+//
+// Example:
+//
+// static partial void AddUserTools(List<ToolDef> tools)
+// {
+//     tools.Add(new ToolDef
+//     {
+//         Name = "ping",
+//         Description = "Health check -- always returns \"pong\".",
+//         InputSchema = new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() },
+//     });
+// }
+//
+// static partial void CallUserTool(string name, JsonObject args, ref ToolResult? result)
+// {
+//     if (name == "ping") result = ToolResult.Success(JsonValue.Create("pong"));
+// }
+#nullable enable
+using System.Collections.Generic;
+using System.Text.Json.Nodes;
+
+namespace @Model.Name
+{
+    public static partial class AgentToolkit
+    {
+    }
+}

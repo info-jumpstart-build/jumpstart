@@ -1,0 +1,5 @@
+#!/bin/sh
+# Runs the import tool (built into bin/tools/import) with the caller's arguments
+# and working directory, e.g.:  ./import --table customer ...
+DIR="$(cd "$(dirname "$0")" && pwd)"
+exec dotnet "$DIR/tools/import/import.dll" "$&at;"

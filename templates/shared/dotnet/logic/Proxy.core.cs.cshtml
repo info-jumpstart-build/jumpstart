@@ -17,10 +17,31 @@ namespace @Model.Name
     /// </summary>
     public static class ProxyCallbackInitializer
     {
+        // Process-wide once-guard. It must live here, in a non-generic class:
+        // a static field on Proxy<T> exists once per closed type (Proxy<ICustomerLogic>,
+        // Proxy<IContactLogic>, ...), so each logic type used would register
+        // another full set of callbacks and every call would run them N times.
+        private static readonly object _initializeLock = new object();
+        private static volatile bool _initialized = false;
+
         /// <summary>
-        /// Initializes the default before/after action callbacks for Proxy
+        /// Registers the default before/after action callbacks for Proxy, exactly
+        /// once per process. Concurrent callers block until registration has
+        /// finished, so no proxied call can run without the authorization hook.
         /// </summary>
         public static void Initialize()
+        {
+            if (_initialized) return;
+
+            lock (_initializeLock)
+            {
+                if (_initialized) return;
+                RegisterDefaultActions();
+                _initialized = true;
+            }
+        }
+
+        private static void RegisterDefaultActions()
         {
             // Logging before action
             ProxyAction.AddBeforeAction((domainObj, method, args) =>
@@ -80,10 +101,14 @@ namespace @Model.Name
     /// </summary>
     public static class ProxyAction
     {
-        // Static thread-safe collections for before/after actions
-        // Callbacks now include DomainObj as the first parameter
-        private static readonly ConcurrentBag<Action<string, MethodInfo, object[]>> BeforeActions = new();
-        private static readonly ConcurrentBag<Action<string, MethodInfo, object, object[]>> AfterActions = new();
+        // Callbacks run in the order they were added (logging, then authorization,
+        // then the pre-event service). Copy-on-write arrays: adds replace the whole
+        // array under a lock, and Invoke iterates whichever array it read, so
+        // reads need no lock. (A ConcurrentBag would not preserve that order.)
+        // Callbacks include DomainObj as the first parameter.
+        private static readonly object _actionsLock = new object();
+        private static volatile Action<string, MethodInfo, object[]>[] BeforeActions = Array.Empty<Action<string, MethodInfo, object[]>>();
+        private static volatile Action<string, MethodInfo, object, object[]>[] AfterActions = Array.Empty<Action<string, MethodInfo, object, object[]>>();
 
         /// <summary>
         /// Gets the list of before actions (thread-safe)
@@ -108,7 +133,10 @@ namespace @Model.Name
         public static void AddBeforeAction(Action<string, MethodInfo, object[]> action)
         {
             if (action == null) throw new ArgumentNullException(nameof(action));
-            BeforeActions.Add(action);
+            lock (_actionsLock)
+            {
+                BeforeActions = [.. BeforeActions, action];
+            }
         }
 
         /// <summary>
@@ -118,7 +146,10 @@ namespace @Model.Name
         public static void AddAfterAction(Action<string, MethodInfo, object, object[]> action)
         {
             if (action == null) throw new ArgumentNullException(nameof(action));
-            AfterActions.Add(action);
+            lock (_actionsLock)
+            {
+                AfterActions = [.. AfterActions, action];
+            }
         }
     }
 
@@ -132,10 +163,6 @@ namespace @Model.Name
             set { _domainObj = value; }
         }
         
-        // Static flag to ensure Initialize is only called once per program session
-        private static int _initialized = 0;
-        private static readonly object _initializeLock = new object();
-
         
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
@@ -160,33 +187,13 @@ namespace @Model.Name
         }
 
         /// <summary>
-        /// Initializes the proxy with default before/after actions.
-        /// This method is guaranteed to execute only once per program session (thread-safe).
+        /// Ensures the default before/after actions are registered. Safe to call
+        /// on every proxy creation: registration happens once per process (see
+        /// ProxyCallbackInitializer), however many Proxy<T> types are created.
         /// </summary>
         public virtual void Initialize()
         {
-            // Use Interlocked to ensure only one thread can set the flag
-            if (Interlocked.CompareExchange(ref _initialized, 1, 0) != 0)
-            {
-                // Already initialized, return immediately
-                return;
-            }
-
-            // Double-check lock pattern for additional safety
-            lock (_initializeLock)
-            {
-                // Check again inside lock to be absolutely sure
-                if (_initialized == 2)
-                {
-                    return;
-                }
-
-                // Perform initialization using externalized callback initializer
-                ProxyCallbackInitializer.Initialize();
-                
-                // Mark as fully initialized
-                Interlocked.Exchange(ref _initialized, 2);
-            }
+            ProxyCallbackInitializer.Initialize();
         }
       
 

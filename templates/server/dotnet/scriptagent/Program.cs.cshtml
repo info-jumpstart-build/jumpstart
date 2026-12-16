@@ -7,8 +7,25 @@ const int StartPort = 5100;
 const int EndPort = 5200;
 const int MaxRetries = 100;
 
-//IPAddress boundIP = Config.getNetworkInterfaceIP();
-IPAddress boundIP = IPAddress.Any; // Listen on all interfaces. The actual IP will be determined by the client when it connects.
+// Listen address: servers.scriptagent.host in ~/.<namespace>.json if set
+// (e.g. "127.0.0.1" for an instance only ever called by a Scheduler on the
+// same host), otherwise all interfaces -- the Scheduler dispatches by the url
+// each agent registers, so it may well be on another machine.
+IPAddress boundIP = IPAddress.Any;
+string? configuredHost = Config.GetServerHost("scriptagent");
+if (!string.IsNullOrEmpty(configuredHost))
+{
+    if (configuredHost == "localhost") configuredHost = "127.0.0.1";
+    if (!IPAddress.TryParse(configuredHost, out boundIP!))
+    {
+        Console.WriteLine($"WARNING: servers.scriptagent.host '{configuredHost}' is not an IP address; listening on all interfaces instead.");
+        boundIP = IPAddress.Any;
+    }
+}
+
+// ScriptType.Agent scripts run an LLM agent loop (gen/shared/agent), which
+// lives above the common layer that owns ScriptProviderFactory -- register it.
+ScriptProviderFactory.Register((long)Script.ScriptType.Agent, () => new AgentProvider());
 
 int boundPort = 0;
 
@@ -97,6 +114,13 @@ builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
+if (string.IsNullOrWhiteSpace(builder.Configuration["Auth0:Audience"]))
+{
+    // Matters more now that different scriptagent instances can carry
+    // different identities (one per autonomous agent's least-privilege grants).
+    Console.WriteLine("WARNING: no Auth0 \"scriptagent\" audience configured -- any caller that can reach this port can dispatch workflows to it. Fine for same-host/trusted-network development; configure the audience before exposing this instance more broadly.");
+}
+
 app.UseAuthentication();
 app.UseAuthorization();
 
@@ -166,15 +190,17 @@ static async Task RegisterScriptAgent(IPAddress boundIP, int port)
     var sessionInfo = SessionInfo.Instance;
     Util.PopulateSessionInfo(sessionInfo);
     var computerName   = sessionInfo.GetValue("ComputerName", Environment.MachineName);
+    // A loopback-only instance must register a url its (same-host) Scheduler can reach.
+    var urlHost = IPAddress.IsLoopback(boundIP) ? "localhost" : computerName;
 
     // Add agent-specific information to the session
     sessionInfo.SetValue("ScriptAgentIPAddress", boundIP.ToString());
     sessionInfo.SetValue("ScriptAgentPort", port.ToString());
-    sessionInfo.SetValue("ScriptAgentURL", $"http://{computerName}:{port}");
+    sessionInfo.SetValue("ScriptAgentURL", $"http://{urlHost}:{port}");
     
     // Set ServerNode keys that are used in registration
     sessionInfo.SetValue("ServerNodeIPAddress", boundIP.ToString());
-    sessionInfo.SetValue("ServerNodeURL", $"http://{computerName}:{port}");
+    sessionInfo.SetValue("ServerNodeURL", $"http://{urlHost}:{port}");
     
 
     var scriptAgentId = $"{computerName}:{port}";

@@ -29,7 +29,14 @@ namespace @Model.Namespace
             /// Python script
             /// </summary>
             [Description("Python")]
-            Python = 3
+            Python = 3,
+
+            /// <summary>
+            /// LLM agent: the script's source is an agent's goal, not code --
+            /// run by AgentProvider (gen/shared/agent) rather than a compiler.
+            /// </summary>
+            [Description("Agent")]
+            Agent = 4
         }
 
         /// <summary>

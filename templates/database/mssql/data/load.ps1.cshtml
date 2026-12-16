@@ -1,6 +1,10 @@
 # PowerShell script to load static data into the database
 # Reads server information from .namespace.json or .namespace file in user's home directory
 
+# Run from this script's folder so the relative .\*.sql paths below resolve
+# no matter where it was invoked from (e.g. make, or build.cmd from elsewhere).
+Set-Location -Path $PSScriptRoot
+
 # Get the user's home directory
 $jsonFile = Join-Path $env:USERPROFILE ".@(Model.Name).json"
 $legacyFile = Join-Path $env:USERPROFILE ".@(Model.Name)"
@@ -102,15 +106,19 @@ while ($true) {
     Write-Host "Cancelled - please enter the email address again."
 }
 
-# Build sqlcmd authentication parameters
-$authParams = @@()
-if ($username -and $password) {
+# Build sqlcmd authentication parameters: SQL Server authentication when a
+# username is configured, otherwise trusted (Windows) authentication -- the
+# same rule the .NET SqlServerProvider uses. -C trusts the server certificate,
+# which newer sqlcmd/ODBC 18 drivers require for a local self-signed instance.
+$authParams = @@("-C")
+if ($username) {
     Write-Host "Using SQL Server authentication with username: $username"
-    $authParams = @@("-U", $username, "-P", $password)
+    $authParams += @@("-U", $username)
+    if ($password) { $authParams += @@("-P", $password) }
 }
 else {
     Write-Host "Using Windows authentication"
-    $authParams = @@("-E")
+    $authParams += @@("-E")
 }
 
 Write-Host "Loading static data files..."

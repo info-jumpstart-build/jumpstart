@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Reflection;
 using System.Collections.Concurrent;
@@ -77,12 +78,22 @@ namespace @(Model.Namespace).core
         private static volatile bool _isProcessing = false;
         
         // Execution thread management
-        private static Thread _executionThread;
+        private static Thread? _executionThread;
         private static readonly object _threadLock = new object();
         private static volatile bool _shouldStop = false;
 
+        // Agent (ScriptType.Agent) workflows get their own queue and a small
+        // worker pool: an LLM run can take minutes, and shouldn't block the
+        // single execution thread ordinary scripts are serialized on.
+        private static readonly ConcurrentQueue<long> _agentQueue = new ConcurrentQueue<long>();
+        private static int _agentWorkersStarted = 0;
+        private const int AgentWorkerPoolSize = 3;
+
+        // core.agent_tool_call args_json/result_json columns are 4096 wide.
+        private const int MaxTranscriptFieldLen = 4096;
+
         // Singleton Agent instance
-        private static ServerNode _thisServerNode;
+        private static ServerNode? _thisServerNode;
         private static readonly object _serverNodeLock = new object();
 
         public static IScriptAgentLogic Create()
@@ -411,7 +422,8 @@ namespace @(Model.Namespace).core
 
             IScriptLogic scriptLogic = ScriptLogic.Create();
             Script script = scriptLogic.get(process.script_id);
-            Exception scriptException = null;
+            Exception? scriptException = null;
+            ScriptContext scriptContext = new ScriptContext(workflow);
             if (script == null || script.id == 0)
             {
                 workflow.exec_status_id = (long)Execution.ExecStatus.Failed;
@@ -422,7 +434,6 @@ namespace @(Model.Namespace).core
             {
                 ScriptHost scriptHost = new ScriptHost();
 
-                ScriptContext scriptContext = new ScriptContext(workflow);
                 scriptContext.Initialize();
                 // Use InvokeSync instead of Invoke to ensure exceptions are properly caught
                 scriptHost.InvokeSync<ScriptContext>(scriptContext, script);
@@ -440,12 +451,25 @@ namespace @(Model.Namespace).core
                     scriptException = new Exception($"Script returned error code: {scriptContext.retCode}");
                     execStatus = Execution.ExecStatus.Failed;
                 }
+                // An Agent script that called request_human_approval stopped on
+                // purpose: Suspended, not Completed/Failed. Re-dispatching the
+                // workflow starts a fresh run.
+                if (scriptException == null && !string.IsNullOrEmpty(scriptContext.EscalationReason))
+                {
+                    Logger.Info($"ScriptAgentLogic: workflow {workflow.id} suspended, awaiting human approval: {scriptContext.EscalationReason}");
+                    execStatus = Execution.ExecStatus.Suspended;
+                }
             }
             catch (Exception ex)
             {
                 Logger.Error($"ScriptAgentLogic: Error in ExecuteWorkflow: {ex.Message}", ex);
                 execStatus = Execution.ExecStatus.Failed;
             }
+            if (scriptContext.Transcript.Count > 0)
+            {
+                PersistTranscript(workflow.id, scriptContext.Transcript);
+            }
+
             workflow.exec_status_id = (long)execStatus;
             workflow.last_end_time = DateTime.UtcNow;
             workflowLogic.update(workflow.id, workflow);
@@ -578,8 +602,119 @@ namespace @(Model.Namespace).core
         public void execute(long workflowId)
         {
             Console.WriteLine($"ScriptAgentLogic: execute - workflowId={workflowId}");
+            if (IsAgentWorkflow(workflowId))
+            {
+                _agentQueue.Enqueue(workflowId);
+                Console.WriteLine($"ScriptAgentLogic: Enqueued agent workflow {workflowId}");
+                StartAgentWorkers();
+                return;
+            }
             EnqueueWorkflow(workflowId);
             StartExecutionThread();
+        }
+
+        /// <summary>
+        /// True when the workflow is a Process whose script is ScriptType.Agent --
+        /// those run on the agent worker pool instead of the script execution thread.
+        /// </summary>
+        private static bool IsAgentWorkflow(long workflowId)
+        {
+            try
+            {
+                Workflow workflow = WorkflowLogic.Unsafe().get(workflowId);
+                if (workflow == null || workflow.workflow_type_id != (long)Workflow.WorkflowType.Process) return false;
+                Process process = ProcessLogic.Unsafe().get(workflow.process_id);
+                if (process == null || process.script_id == 0) return false;
+                Script script = ScriptLogic.Unsafe().get(process.script_id);
+                return script != null && script.script_type_id == (long)Script.ScriptType.Agent;
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"ScriptAgentLogic.IsAgentWorkflow: {ex.Message}", ex);
+                return false;
+            }
+        }
+
+        private static void StartAgentWorkers()
+        {
+            if (Interlocked.Exchange(ref _agentWorkersStarted, 1) == 1) return; // already running
+
+            for (int i = 0; i < AgentWorkerPoolSize; i++)
+            {
+                var worker = new Thread(AgentWorkerCallback)
+                {
+                    Name = $"ScriptAgentLogic-AgentWorker-{i}",
+                    IsBackground = true
+                };
+                worker.Start();
+            }
+            Console.WriteLine($"ScriptAgentLogic: Started {AgentWorkerPoolSize} agent worker threads");
+        }
+
+        private static void AgentWorkerCallback()
+        {
+            while (!_shouldStop)
+            {
+                try
+                {
+                    if (_agentQueue.TryDequeue(out long workflowId))
+                    {
+                        Console.WriteLine($"ScriptAgentLogic: Processing agent workflow {workflowId}");
+                        UpdateAgentStatus(ServerNode.ServerNodeStatus.Busy);
+                        try
+                        {
+                            ScriptAgentLogic.ExecuteWorkflow(workflowId);
+                            Console.WriteLine($"ScriptAgentLogic: Completed agent workflow {workflowId}");
+                        }
+                        finally
+                        {
+                            UpdateAgentStatus(ServerNode.ServerNodeStatus.Online);
+                        }
+                    }
+                    else
+                    {
+                        Thread.Sleep(100);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"ScriptAgentLogic: Error in agent worker: {ex.Message}");
+                }
+            }
+        }
+
+        private static string? TruncateField(string? value)
+        {
+            if (value == null || value.Length <= MaxTranscriptFieldLen) return value;
+            const string marker = "...<truncated>";
+            return value.Substring(0, MaxTranscriptFieldLen - marker.Length) + marker;
+        }
+
+        /// <summary>
+        /// Write an agent run's tool calls to core.agent_tool_call -- the audit trail
+        /// and review surface for an unattended run, written whatever the outcome.
+        /// </summary>
+        private static void PersistTranscript(long workflowId, List<AgentToolCallRecord> transcript)
+        {
+            foreach (var entry in transcript)
+            {
+                try
+                {
+                    var row = new AgentToolCall();
+                    row.workflow_id = workflowId;
+                    row.seq = entry.Seq;
+                    row.tool_name = entry.ToolName;
+                    row.args_json = TruncateField(entry.ArgsJson);
+                    row.result_json = TruncateField(entry.ResultJson ?? "");
+                    row.is_error = entry.IsError ? 1 : 0;
+                    row.called_at = entry.CalledAt;
+                    AgentToolCallLogic.Unsafe().insert(row);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error($"ScriptAgentLogic: failed to persist tool-call transcript row for workflow {workflowId}: {ex.Message}", ex);
+                }
+            }
         }
 
         public object validate(long workflowId)
