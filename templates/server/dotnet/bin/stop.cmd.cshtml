@@ -1,24 +1,25 @@
-@@echo off
-rem Stop all backend components started by start.cmd, by closing the console
-rem window each one was launched into (start.cmd/api.cmd/etc. title each
-rem window with the component's name, e.g. `start "api" cmd /k ...`).
-rem /T also kills each window's child processes (e.g. web's npm wrapper
-rem alongside the vite process it spawns).
-rem Note: window-title matching only sees classic conhost windows. If your
-rem terminal is Windows Terminal, each tab may not report its own title to
-rem tasklist/taskkill -- in that case close the tabs by hand or run the
-rem component binaries directly instead of via these launchers.
+&at;echo off
+setlocal
+rem Stop all components started by start.cmd (or by api.cmd, scheduler.cmd,
+rem scriptagent.cmd, web.cmd on their own). Each launcher records its console
+rem window's process ID in <name>.pid; proc.ps1 checks it is still that process
+rem and ends it with its child processes. Works with Windows Terminal tabs as
+rem well as classic console windows.
+set PROC=powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0proc.ps1" -Action stop -Name
 
 echo Stopping api...
-taskkill /FI "WINDOWTITLE eq api" /T /F >nul 2>&1
+%PROC% api
 
 echo Stopping scheduler...
-taskkill /FI "WINDOWTITLE eq scheduler" /T /F >nul 2>&1
+%PROC% scheduler
 
 echo Stopping scriptagent...
-taskkill /FI "WINDOWTITLE eq scriptagent" /T /F >nul 2>&1
+%PROC% scriptagent
+
+echo Stopping mcp...
+%PROC% mcp
 
 echo Stopping web...
-taskkill /FI "WINDOWTITLE eq web" /T /F >nul 2>&1
+%PROC% web
 
 echo All components stopped.

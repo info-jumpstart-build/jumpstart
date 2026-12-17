@@ -356,9 +356,12 @@ fn build_cron_expression(row: &Row) -> String {
 
 /// Port of QuartzSchedulerThread.ApplyEvery: wildcards and compound expressions
 /// pass through; "Every" turns a plain number N into */N; "Exactly" keeps N.
+/// 0 is always literal: */0 is not a valid step ("Every night at midnight" is
+/// Every with minute=0, hour=0, i.e. 0 0 * * ?).
 fn apply_every(value: &str, cron_every: &str) -> String {
     if value.is_empty()
         || value == "*"
+        || value == "0"
         || value == "?"
         || value.contains('/')
         || value.contains('-')

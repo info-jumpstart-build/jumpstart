@@ -1,10 +1,10 @@
 @@echo off
 setlocal
-rem Launch all backend components (api, scheduler, scriptagent, web) each in
-rem their own titled console window (see api.cmd / scheduler.cmd /
-rem scriptagent.cmd / web.cmd -- each does `start "<name>" cmd /k ...`).
-rem stop.cmd finds them again later by that same window title, so there's no
-rem PID bookkeeping to do here the way start.sh needs on macOS/Linux.
+rem Launch all backend components (api, scheduler, scriptagent, mcp, web), each in
+rem its own console window (a tab under Windows Terminal). Each launcher
+rem (api.cmd / scheduler.cmd / scriptagent.cmd / web.cmd) starts it through
+rem proc.ps1, which records its process ID in <name>.pid for stop.cmd --
+rem the Windows counterpart of start.sh's .pid files.
 set DIR=%~dp0
 
 echo Starting api...
@@ -15,6 +15,9 @@ call "%DIR%scheduler.cmd"
 
 echo Starting scriptagent...
 call "%DIR%scriptagent.cmd"
+
+echo Starting mcp...
+call "%DIR%mcp.cmd"
 
 echo Starting web...
 call "%DIR%web.cmd"

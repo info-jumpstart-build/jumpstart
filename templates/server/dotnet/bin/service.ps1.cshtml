@@ -1,0 +1,153 @@
+# Installs and manages @(Model.Name)'s servers (api, scheduler, scriptagent, mcp) as
+# Windows services. Run from an elevated (Administrator) prompt:
+#
+#   service.cmd install   [api|scheduler|scriptagent|mcp]   # all four if omitted
+#   service.cmd uninstall [name]
+#   service.cmd start     [name]
+#   service.cmd stop      [name]
+#   service.cmd status    [name]                          # no elevation needed
+#
+# Each service runs bin\<name>\<name>.exe -- the same build the console
+# launchers (api.cmd, start.cmd, ...) run, so either way still works; just
+# don't run both at once. The servers call UseWindowsService(), which only
+# takes effect when the Service Control Manager starts them.
+#
+# The services run as YOUR account by default (install prompts for its
+# password): the servers read ~\.@(Model.Name).json from the account's own
+# profile, and its name is the principal the authorization check uses. The
+# account is granted "Log on as a service". -LocalSystem runs them as
+# LocalSystem instead, which then needs a .@(Model.Name).json under
+# C:\Windows\System32\config\systemprofile and a matching principal.
+param(
+    [Parameter(Mandatory = $true, Position = 0)]
+    [ValidateSet('install', 'uninstall', 'start', 'stop', 'status')]
+    [string]$Action,
+
+    [Parameter(Position = 1)]
+    [ValidateSet('api', 'scheduler', 'scriptagent', 'mcp')]
+    [string]$Name,
+
+    [pscredential]$Credential,
+    [switch]$LocalSystem
+)
+
+$ErrorActionPreference = 'Stop'
+$prefix = '@(Model.Name)'
+$names = if ($Name) { ,$Name } else { 'api', 'scheduler', 'scriptagent', 'mcp' }
+
+function Get-ServiceName([string]$n) { "$prefix-$n" }
+
+function Assert-Elevated {
+    $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        Write-Host "'$Action' needs an elevated prompt: right-click Terminal or Command Prompt, choose 'Run as administrator', and run it again."
+        exit 1
+    }
+}
+
+# Grants an account the "Log on as a service" right (SeServiceLogonRight).
+# New-Service does not, and without it the service fails to start (error 1069).
+function Grant-ServiceLogonRight([string]$account) {
+    if (-not ('LsaServiceRight' -as [type])) {
+        Add-Type -TypeDefinition '
+using System;
+using System.Runtime.InteropServices;
+public static class LsaServiceRight {
+    [StructLayout(LayoutKind.Sequential)]
+    struct LSA_UNICODE_STRING { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct LSA_OBJECT_ATTRIBUTES { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public uint Attributes; public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService; }
+    [DllImport("advapi32.dll")] static extern uint LsaOpenPolicy(IntPtr systemName, ref LSA_OBJECT_ATTRIBUTES attributes, int access, out IntPtr policy);
+    [DllImport("advapi32.dll")] static extern uint LsaAddAccountRights(IntPtr policy, byte[] sid, LSA_UNICODE_STRING[] rights, int count);
+    [DllImport("advapi32.dll")] static extern uint LsaClose(IntPtr policy);
+    [DllImport("advapi32.dll")] static extern int LsaNtStatusToWinError(uint status);
+    public static void Grant(byte[] sid, string right) {
+        var attributes = new LSA_OBJECT_ATTRIBUTES();
+        IntPtr policy;
+        uint status = LsaOpenPolicy(IntPtr.Zero, ref attributes, 0x810, out policy); // POLICY_CREATE_ACCOUNT | POLICY_LOOKUP_NAMES
+        if (status != 0) throw new System.ComponentModel.Win32Exception(LsaNtStatusToWinError(status));
+        try {
+            var name = new LSA_UNICODE_STRING();
+            name.Buffer = Marshal.StringToHGlobalUni(right);
+            name.Length = (ushort)(right.Length * 2);
+            name.MaximumLength = (ushort)(right.Length * 2 + 2);
+            try {
+                status = LsaAddAccountRights(policy, sid, new LSA_UNICODE_STRING[] { name }, 1);
+                if (status != 0) throw new System.ComponentModel.Win32Exception(LsaNtStatusToWinError(status));
+            } finally { Marshal.FreeHGlobal(name.Buffer); }
+        } finally { LsaClose(policy); }
+    }
+}'
+    }
+    $sid = (New-Object Security.Principal.NTAccount($account)).Translate([Security.Principal.SecurityIdentifier])
+    $bytes = New-Object byte[] ($sid.BinaryLength)
+    $sid.GetBinaryForm($bytes, 0)
+    [LsaServiceRight]::Grant($bytes, 'SeServiceLogonRight')
+}
+
+switch ($Action) {
+    'status' {
+        foreach ($n in $names) {
+            $svc = Get-Service -Name (Get-ServiceName $n) -ErrorAction SilentlyContinue
+            if ($svc) { "{0,-24} {1,-9} {2}" -f $svc.Name, $svc.Status, $svc.StartType }
+            else      { "{0,-24} not installed" -f (Get-ServiceName $n) }
+        }
+    }
+
+    'install' {
+        Assert-Elevated
+        if (-not $LocalSystem -and -not $Credential) {
+            $Credential = Get-Credential -UserName "$env:USERDOMAIN\$env:USERNAME" `
+                -Message "Account the $prefix services run as (its profile holds .$prefix.json)"
+            if (-not $Credential) { Write-Host 'Cancelled.'; exit 1 }
+        }
+        if (-not $LocalSystem) {
+            Grant-ServiceLogonRight $Credential.UserName
+            Write-Host "Granted 'Log on as a service' to $($Credential.UserName)"
+        }
+        foreach ($n in $names) {
+            $svcName = Get-ServiceName $n
+            $exe = Join-Path $PSScriptRoot "$n\$n.exe"
+            if (-not (Test-Path $exe)) { Write-Host "  ${svcName}: $exe not found - run make build first"; continue }
+            if (Get-Service -Name $svcName -ErrorAction SilentlyContinue) { Write-Host "  ${svcName}: already installed"; continue }
+
+            $params = New-Object 'System.Collections.Generic.Dictionary[string,object]'
+            $params['Name'] = $svcName
+            # mcp's default transport is stdio, which means nothing to a service.
+            $exeArgs = if ($n -eq 'mcp') { ' --transport http' } else { '' }
+            $params['BinaryPathName'] = "`"$exe`"$exeArgs"
+            $params['DisplayName'] = "$prefix $n"
+            $params['Description'] = "$prefix $n server ($exe)"
+            $params['StartupType'] = 'Automatic'
+            if (-not $LocalSystem) { $params['Credential'] = $Credential }
+            New-Service @@params | Out-Null
+
+            # Restart after a crash: 1 minute, then 1 minute, then 5 minutes.
+            & sc.exe failure $svcName reset= 86400 actions= restart/60000/restart/60000/restart/300000 | Out-Null
+            Write-Host "  ${svcName}: installed"
+        }
+        Write-Host "Start them with: service.cmd start"
+    }
+
+    'uninstall' {
+        Assert-Elevated
+        foreach ($n in $names) {
+            $svcName = Get-ServiceName $n
+            $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
+            if (-not $svc) { Write-Host "  ${svcName}: not installed"; continue }
+            if ($svc.Status -ne 'Stopped') { Stop-Service -Name $svcName -Force }
+            & sc.exe delete $svcName | Out-Null
+            Write-Host "  ${svcName}: removed"
+        }
+    }
+
+    'start' {
+        Assert-Elevated
+        foreach ($n in $names) { Start-Service -Name (Get-ServiceName $n); Write-Host "  $(Get-ServiceName $n): started" }
+    }
+
+    'stop' {
+        Assert-Elevated
+        foreach ($n in $names) { Stop-Service -Name (Get-ServiceName $n) -Force; Write-Host "  $(Get-ServiceName $n): stopped" }
+    }
+}

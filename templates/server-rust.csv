@@ -80,3 +80,4 @@ rust server templates-bin,model,server/rust/bin/start.sh.cshtml,./bin,TRUE
 rust server templates-bin,model,server/rust/bin/start.cmd.cshtml,./bin,TRUE
 rust server templates-bin,model,server/rust/bin/stop.sh.cshtml,./bin,TRUE
 rust server templates-bin,model,server/rust/bin/stop.cmd.cshtml,./bin,TRUE
+rust server templates-bin,model,server/common/bin/proc.ps1.cshtml,./bin,TRUE

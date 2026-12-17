@@ -59,6 +59,10 @@ echo "Starting scriptagent..."
 ./scriptagent.sh
 _capture_pids "scriptagent" "$DIR" "$DIR/scriptagent.pid" || echo "  warning: could not find scriptagent's pid"
 
+echo "Starting mcp..."
+./mcp.sh
+_capture_pids "mcp" "$DIR" "$DIR/mcp.pid" || echo "  warning: could not find mcp's pid"
+
 echo "Starting web..."
 ./web.sh
 _capture_pids "node" "$DIR/web" "$DIR/web.pid" || echo "  warning: could not find web's pid"

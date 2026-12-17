@@ -1,0 +1,73 @@
+# Starts and stops this application's components on Windows by process ID.
+#
+#   proc.ps1 -Action start -Name api -WorkDir <folder> -Command "dotnet api.dll"
+#   proc.ps1 -Action stop  -Name api
+#
+# start opens the component in its own console window -- a tab, when Windows
+# Terminal is the default terminal -- and records the window's process ID and
+# start time in <Name>.pid next to this script. stop reads that file, checks
+# the process is still the one that was started (a PID can be reused after a
+# process exits), and ends it together with its child processes (taskkill /T),
+# e.g. dotnet under cmd, or vite under npm. The api.cmd, scheduler.cmd,
+# scriptagent.cmd and web.cmd launchers and stop.cmd call this script; it is
+# the Windows counterpart of the .pid files start.sh/stop.sh keep.
+# Window titles are not used: Windows Terminal tabs don't report them to
+# tasklist/taskkill.
+param(
+    [Parameter(Mandatory = $true)][ValidateSet('start', 'stop')][string]$Action,
+    [Parameter(Mandatory = $true)][string]$Name,
+    [string]$WorkDir,
+    [string]$Command
+)
+
+$pidFile = Join-Path $PSScriptRoot "$Name.pid"
+
+# The process recorded in the pid file, or $null if the file is missing or
+# that process has exited (or the PID now belongs to a different process).
+function Get-TrackedProcess {
+    if (-not (Test-Path $pidFile)) { return $null }
+    $parts = (Get-Content $pidFile -TotalCount 1) -split '\s+'
+    $procId = 0; $started = 0L
+    if ($parts.Count -lt 2 -or -not [int]::TryParse($parts[0], [ref]$procId) -or -not [long]::TryParse($parts[1], [ref]$started)) {
+        return $null
+    }
+    $proc = Get-Process -Id $procId -ErrorAction SilentlyContinue
+    if (-not $proc) { return $null }
+    try {
+        if ($proc.StartTime.ToFileTimeUtc() -ne $started) { return $null }
+    } catch {
+        return $null
+    }
+    return $proc
+}
+
+if ($Action -eq 'start') {
+    $running = Get-TrackedProcess
+    if ($running) {
+        Write-Host "  $Name is already running (pid $($running.Id)) - run stop.cmd first to restart it."
+        exit 0
+    }
+    if (-not $WorkDir -or -not $Command) {
+        Write-Error "start needs -WorkDir and -Command"
+        exit 1
+    }
+    $proc = Start-Process -FilePath $env:ComSpec -ArgumentList "/k title $Name && $Command" -WorkingDirectory $WorkDir -PassThru
+    Set-Content -Path $pidFile -Value "$($proc.Id) $($proc.StartTime.ToFileTimeUtc())" -Encoding Ascii
+    Write-Host "  $Name started (pid $($proc.Id))"
+    exit 0
+}
+
+# stop
+if (-not (Test-Path $pidFile)) {
+    Write-Host "  ${Name}: no pid file (already stopped, or not started with start.cmd / $Name.cmd)"
+    exit 0
+}
+$proc = Get-TrackedProcess
+if ($proc) {
+    & taskkill.exe /PID $proc.Id /T /F | Out-Null
+    Write-Host "  $Name stopped (pid $($proc.Id))"
+} else {
+    Write-Host "  ${Name}: was no longer running"
+}
+Remove-Item $pidFile -ErrorAction SilentlyContinue
+exit 0

@@ -42,6 +42,10 @@ if (boundPort == 0)
 }
 
 var builder = WebApplication.CreateBuilder(args);
+// Runs as a Windows service when the Service Control Manager starts it (see
+// bin\service.cmd); when started from a console -- api.cmd, start.cmd, or
+// dotnet api.dll -- this does nothing and it runs as a console app as before.
+builder.Host.UseWindowsService(options => options.ServiceName = "@(Model.Name)-api");
 // Configure Kestrel to listen on the resolved network interface
 builder.WebHost.UseUrls($"http://{boundIP}:{boundPort}");
 Console.WriteLine($"API Server will bind to IP: {boundIP}, Port: {boundPort}");
@@ -73,7 +77,9 @@ static int FindFreePort(int start, int end, int maxRetries, IPAddress ip)
 M2MTokenProvider.Initialize(builder.Configuration);
 
 // Add services to the container.
-builder.Services.AddControllers();
+// DBNull (NULL columns) serializes as null, not {} -- see DBNullJsonConverter.
+builder.Services.AddControllers()
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new DBNullJsonConverter()));
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>

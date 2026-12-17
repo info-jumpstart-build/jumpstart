@@ -215,6 +215,24 @@ interface EnumOption {
   rwkString: string;
 }
 
+// A lookup table can carry an image path among its RWK columns (e.g.
+// exec_status: name + image -> "Failed images/exec-status-5.png"). Show the
+// image as a picture beside the dropdown, and keep the path out of the option
+// text. Paths are anchored at the site root (no <base> in this SPA), the same
+// way DataTableContextMenu's assetSrc does it.
+const IMAGE_TOKEN = /\.(png|jpe?g|gif|svg|webp|ico)$/i;
+
+function enumOptionLabel(opt: EnumOption): string {
+  const words = String(opt.rwkString ?? "").split(" ").filter((w) => w !== "" && !IMAGE_TOKEN.test(w));
+  return words.length > 0 ? words.join(" ") : String(opt.id);
+}
+
+function enumOptionImage(opt: EnumOption | undefined): string | null {
+  const token = String(opt?.rwkString ?? "").split(" ").find((w) => IMAGE_TOKEN.test(w));
+  if (!token) return null;
+  return /^(https?:\/\/|\/|data:)/i.test(token) ? token : "/" + token;
+}
+
 @if (mapRelationships.Count > 0)
 {
 <text>
@@ -581,21 +599,30 @@ foreach (var map in mapRelationships)
                           {formatReadOnlyValue(values[field.key])}
                         </div>
                       ) : field.kind === "enum" ? (
-                        <select
-                          id={field.key}
-                          className="form-control"
-                          value={String(values[field.key] ?? "")}
-                          onChange={(e) =>
-                            setField(field.key, e.target.value === "" ? (field.isNullable ? null : 0) : Number(e.target.value))
-                          }
-                        >
-                          <option value="">-- Select --</option>
-                          {(enumOptions[field.key] ?? []).map((opt) => (
-                            <option key={opt.id} value={opt.id}>
-                              {opt.rwkString}
-                            </option>
-                          ))}
-                        </select>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                          <select
+                            id={field.key}
+                            className="form-control"
+                            value={String(values[field.key] ?? "")}
+                            onChange={(e) =>
+                              setField(field.key, e.target.value === "" ? (field.isNullable ? null : 0) : Number(e.target.value))
+                            }
+                          >
+                            <option value="">-- Select --</option>
+                            {(enumOptions[field.key] ?? []).map((opt) => (
+                              <option key={opt.id} value={opt.id}>
+                                {enumOptionLabel(opt)}
+                              </option>
+                            ))}
+                          </select>
+                          {(() => {
+                            const selected = (enumOptions[field.key] ?? []).find((opt) => opt.id === Number(values[field.key]));
+                            const src = enumOptionImage(selected);
+                            return src ? (
+                              <img src={src} alt={enumOptionLabel(selected as EnumOption)} title={enumOptionLabel(selected as EnumOption)} style={{ height: "24px" }} />
+                            ) : null;
+                          })()}
+                        </div>
                       ) : field.kind === "boolean" ? (
                         <input
                           id={field.key}

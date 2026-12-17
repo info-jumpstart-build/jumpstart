@@ -1,0 +1,13 @@
+TARGETDIR=../../../bin/mcp
+
+default: build
+
+build:
+	@@dotnet build
+	@@mkdir -p $(TARGETDIR)
+	@@cp -r -f ../../../usr/server/mcp/appsettings.json $(TARGETDIR)
+	@@cp -f mcp.sh ../../../bin/mcp.sh
+	@@cp -f mcp.cmd ../../../bin/mcp.cmd
+
+clean:
+	@@rm -rf ./bin

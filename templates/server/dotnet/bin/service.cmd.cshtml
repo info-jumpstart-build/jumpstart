@@ -1,0 +1,5 @@
+&at;echo off
+rem Install / manage the api, scheduler, scriptagent and mcp servers as Windows
+rem services -- see service.ps1. e.g.  service.cmd install   (as Administrator)
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0service.ps1" %*
+exit /b %ERRORLEVEL%

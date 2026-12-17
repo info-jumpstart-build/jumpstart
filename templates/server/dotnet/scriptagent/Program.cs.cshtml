@@ -59,6 +59,10 @@ if (boundPort == 0)
 }
 
 var builder = WebApplication.CreateBuilder(args);
+// Runs as a Windows service when the Service Control Manager starts it (see
+// bin\service.cmd); when started from a console -- scriptagent.cmd, start.cmd, or
+// dotnet scriptagent.dll -- this does nothing and it runs as a console app as before.
+builder.Host.UseWindowsService(options => options.ServiceName = "@(Model.Name)-scriptagent");
 // Configure Kestrel to listen on the resolved network interface
 builder.WebHost.UseUrls($"http://{boundIP}:{boundPort}");
 Console.WriteLine($"ScriptAgent will bind to IP: {boundIP}, Port: {boundPort}");
@@ -103,25 +107,36 @@ builder.Services.AddCors(options =>
 
 });
 
-// ── Auth0 JWT Bearer validation (inbound requests from Scheduler) ────────────
-builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.Authority = $"https://{builder.Configuration["Auth0:Domain"]}/";
-        options.Audience  =  builder.Configuration["Auth0:Audience"];
-    });
+// ── Inbound authentication (requests from the Scheduler) ─────────────
+// Required only when this app was generated with authentication AND Auth0 is
+// configured (Auth0:Domain and Auth0:Audience in appsettings.json). Otherwise
+// -- a --noauth app, or Auth0 not set up yet -- the controllers are mapped
+// AllowAnonymous below, so callers on a trusted network don't get a 401.
+@if (!Model.NoAuth)
+{
+<text>bool inboundAuth = !string.IsNullOrWhiteSpace(builder.Configuration["Auth0:Domain"])
+                && !string.IsNullOrWhiteSpace(builder.Configuration["Auth0:Audience"]);
+if (inboundAuth)
+{
+    builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme)
+        .AddJwtBearer(options =>
+        {
+            options.Authority = $"https://{builder.Configuration["Auth0:Domain"]}/";
+            options.Audience  =  builder.Configuration["Auth0:Audience"];
+        });
+}
+</text>
+}
+else
+{
+<text>bool inboundAuth = false; // generated with --noauth
+</text>
+}
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
-if (string.IsNullOrWhiteSpace(builder.Configuration["Auth0:Audience"]))
-{
-    // Matters more now that different scriptagent instances can carry
-    // different identities (one per autonomous agent's least-privilege grants).
-    Console.WriteLine("WARNING: no Auth0 \"scriptagent\" audience configured -- any caller that can reach this port can dispatch workflows to it. Fine for same-host/trusted-network development; configure the audience before exposing this instance more broadly.");
-}
-
-app.UseAuthentication();
+if (inboundAuth) app.UseAuthentication();
 app.UseAuthorization();
 
 // Register notification callback
@@ -139,7 +154,12 @@ app.UseCors("Access-Control-Allow-Origin");
 
 //app.UseAuthorization();
 
-app.MapControllers();
+var controllers = app.MapControllers();
+if (!inboundAuth)
+{
+    controllers.AllowAnonymous();
+    Console.WriteLine("WARNING: inbound authentication is off (--noauth, or no Auth0 Domain/Audience configured) -- any caller that can reach this port can use its API. Fine for same-host/trusted-network development; configure Auth0 before exposing it more broadly.");
+}
 
 // Register shutdown handler to set server status to offline
 app.Lifetime.ApplicationStopping.Register(() =>

@@ -92,8 +92,17 @@ dotnet server templates-scriptagent,model,server/dotnet/scriptagent/makefile.csh
 dotnet server templates-scriptagent,model,server/dotnet/scriptagent/scriptagent.csproj.cshtml,./gen/server/scriptagent,TRUE
 dotnet server templates-scriptagent,model,server/dotnet/scriptagent/scriptagent.sh.cshtml,./gen/server/scriptagent,TRUE
 dotnet server templates-scriptagent,model,server/dotnet/scriptagent/scriptagent.cmd.cshtml,./gen/server/scriptagent,TRUE
+dotnet server templates-mcp,model,server/dotnet/mcp/Program.cs.cshtml,./gen/server/mcp,TRUE
+dotnet server templates-mcp,model,server/dotnet/mcp/mcp.csproj.cshtml,./gen/server/mcp,TRUE
+dotnet server templates-mcp,model,server/dotnet/mcp/makefile.cshtml,./gen/server/mcp,TRUE
+dotnet server templates-mcp,model,server/dotnet/mcp/mcp.cmd.cshtml,./gen/server/mcp,TRUE
+dotnet server templates-mcp,model,server/dotnet/mcp/mcp.sh.cshtml,./gen/server/mcp,TRUE
+dotnet server templates-mcp,model,server/dotnet/mcp/appsettings.json.cshtml,./usr/server/mcp,FALSE
 dotnet server templates-server solution,model,server/dotnet/server.sln.cshtml,./gen/server,TRUE
 dotnet server templates-bin,model,server/dotnet/bin/start.sh.cshtml,./bin,TRUE
 dotnet server templates-bin,model,server/dotnet/bin/start.cmd.cshtml,./bin,TRUE
 dotnet server templates-bin,model,server/dotnet/bin/stop.sh.cshtml,./bin,TRUE
 dotnet server templates-bin,model,server/dotnet/bin/stop.cmd.cshtml,./bin,TRUE
+dotnet server templates-bin,model,server/common/bin/proc.ps1.cshtml,./bin,TRUE
+dotnet server templates-bin,model,server/dotnet/bin/service.ps1.cshtml,./bin,TRUE
+dotnet server templates-bin,model,server/dotnet/bin/service.cmd.cshtml,./bin,TRUE

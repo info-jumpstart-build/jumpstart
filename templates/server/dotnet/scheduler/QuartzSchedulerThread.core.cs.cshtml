@@ -213,11 +213,14 @@ namespace @(Model.Namespace).core
         /// are always returned unchanged.
         /// "Every"   converts a plain numeric value N to */N.
         /// "Exactly" (or any other value) returns the value as-is.
+        /// A value of 0 is always literal: "every 0" is not a step (*/0 is invalid,
+        /// and Quartz ended up firing every minute), so e.g. "Every night at
+        /// midnight" -- Every with minute=0, hour=0 -- means 0 0 * * ?.
         /// </summary>
         private static string ApplyEvery(string value, string cronEvery)
         {
             if (string.IsNullOrEmpty(value) ||
-                value == "*" || value == "?" ||
+                value == "*" || value == "?" || value == "0" ||
                 value.Contains('/') || value.Contains('-') || value.Contains(','))
                 return value;
 

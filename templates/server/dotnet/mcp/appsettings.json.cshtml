@@ -1,0 +1,17 @@
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Warning"
+    }
+  },
+  "AllowedHosts": "*",
+  "appsettings": {
+    "logwriters": "@(Model.Name).LogFileWriter,@(Model.Name).LogTableWriter,@(Model.Name).LogConsoleWriter",
+    "loglevel": "info"
+  },
+  "Auth0": {
+    "Domain":   "@(Model.Auth0Domain)",
+    "Audience": "https://@(Model.Name)-mcp"
+  }
+}

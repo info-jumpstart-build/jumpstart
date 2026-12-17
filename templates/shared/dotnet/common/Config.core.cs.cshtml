@@ -46,6 +46,12 @@ namespace @Model.Name
         // Empty means the service picks its own default -- see Config.GetServerHost.
         [JsonPropertyName("host")]
         public string Host { get; set; }
+
+        // Identity a service acts as when no caller identity travels with the
+        // request -- used by the mcp server's stdio transport (and its http
+        // transport when inbound auth is off). See Config.GetServerPrincipal.
+        [JsonPropertyName("principal")]
+        public string Principal { get; set; }
     }
 
     /// <summary>
@@ -204,6 +210,23 @@ namespace @Model.Name
                 && !string.IsNullOrWhiteSpace(server?.Host))
             {
                 return server.Host.Trim();
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Fixed identity configured for a service (servers.&lt;service&gt;.principal),
+        /// e.g. the principal the mcp server's stdio transport runs as. Null when
+        /// absent or empty.
+        /// </summary>
+        static public string GetServerPrincipal(string serviceName)
+        {
+            var config = LoadNamespaceConfig();
+            if (config?.Servers != null
+                && config.Servers.TryGetValue(serviceName, out var server)
+                && !string.IsNullOrWhiteSpace(server?.Principal))
+            {
+                return server.Principal.Trim();
             }
             return null;
         }
