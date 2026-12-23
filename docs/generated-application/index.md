@@ -6,7 +6,7 @@ nav_order: 5
 
 # Generated Application
 
-The generator produces a complete, layered application in your choice of backend (.NET 9 or Rust) and frontend (Blazor WebAssembly or React). Both backends implement the same architecture, REST contract, security model, and real-time protocol; both frontends work against both backends.
+The generator produces a complete, layered application in your choice of backend (.NET or Rust) and frontend (Blazor WebAssembly or React). Both backends implement the same architecture, REST contract, security model, and real-time protocol; both frontends work against both backends.
 
 ## Architecture
 

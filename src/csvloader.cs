@@ -6,7 +6,8 @@ using Microsoft.AspNetCore.Mvc.ViewFeatures;
 namespace jumpstart {
 
 
-public class MetadataRecord {
+[CsvRecord]
+public partial class MetadataRecord {
     public string TABLE_CATALOG {get;set;}
     public string TABLE_SCHEMA {get;set;}
     public string TABLE_NAME {get;set;}
@@ -42,18 +43,27 @@ public class MetadataRecord {
     public string DOMAIN_NAME {get;set;}*/
 }
 
+// CsvHelper 34 by default guesses the separator and silently recovers from bad quoting.
+// Our files are always comma-separated, and a malformed one should fail loudly.
+internal static class CsvDefaults
+{
+    public static readonly CsvReaderOptions Strict = new()
+    {
+        Separator = ',',
+        MalformedData = CsvMalformedDataHandling.Throw,
+        MissingField = CsvMissingFieldHandling.Throw
+    };
+}
+
 public class CSVLoader
 {
 
     public virtual void Load(string modelPath, MetaModel metaModel)
     {
         
-        var config = new CsvHelper.Configuration.CsvConfiguration(CultureInfo.InvariantCulture)
-        {
-            MissingFieldFound = null
-        };
-        using (var reader = new StreamReader(modelPath))
-        using (var csv = new CsvReader(reader, config))
+        // Models may have short rows, so missing trailing fields read as empty.
+        var options = CsvDefaults.Strict with { MissingField = CsvMissingFieldHandling.ReturnEmpty };
+        using (var csv = CsvReader.FromFile(modelPath, options))
         {
             var records = csv.GetRecords<MetadataRecord>();
             foreach (MetadataRecord mr in records)

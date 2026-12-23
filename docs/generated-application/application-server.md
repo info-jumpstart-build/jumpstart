@@ -11,7 +11,7 @@ The application server is composed of three layers — API, Logic, and Persisten
 
 | | .NET | Rust |
 |---|------|------|
-| Web framework | ASP.NET Core 9 | rouille (synchronous, thread-per-request) |
+| Web framework | ASP.NET Core | rouille (synchronous, thread-per-request) |
 | API shape | one generated controller per object | one generic router over string dispatch |
 | Interception | reflective `DispatchProxy` | `LogicExec` dispatch chokepoint |
 | Persistence | ADO.NET (Npgsql / SqlClient) | `postgres` driver |

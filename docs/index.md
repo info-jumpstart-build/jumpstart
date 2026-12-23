@@ -25,7 +25,7 @@ nav_order: 1
             |                     |                     |
    +--------v--------+  +--------v--------+  +---------v-------+
    |    Database     |  |     Server      |  |      Web        |
-   |  PostgreSQL /   |  | .NET 9 or Rust  |  |  Blazor WASM or |
+   |  PostgreSQL /   |  |  .NET or Rust   |  |  Blazor WASM or |
    |  SQL Server     |  | API/Logic/Auth  |  |  React + Vite   |
    +--------+--------+  +--------+--------+  +---------+-------+
             |                    |                     |
@@ -81,8 +81,8 @@ Either frontend works against either backend: both implement the same REST and S
 
 | Component | Technology |
 |-----------|-----------|
-| Generator | .NET 9, RazorLight, CsvHelper |
-| Backend (.NET) | ASP.NET Core 9, ADO.NET |
+| Generator | .NET, RazorLight, CsvHelper |
+| Backend (.NET) | ASP.NET Core, ADO.NET |
 | Backend (Rust) | rouille, `postgres`, `rust_decimal` / `chrono` / `uuid`, Rhai |
 | Database | PostgreSQL 15+ / SQL Server 2019+ |
 | Frontend (Blazor) | Blazor WebAssembly |

@@ -5,7 +5,8 @@ using CsvHelper;
 namespace jumpstart {
 
 
-public class GlobalMetaRecord {
+[CsvRecord]
+public partial class GlobalMetaRecord {
     public string COLUMN_NAME {get;set;}
     
     public string COLUMN_DEFAULT {get;set;}
@@ -25,8 +26,7 @@ public class GlobalCSVLoader
 
         string modelPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "templates/core", globalCsv);
 
-        using (var reader = new StreamReader(modelPath))
-        using (var csv = new CsvReader(reader, CultureInfo.InvariantCulture))
+        using (var csv = CsvReader.FromFile(modelPath, CsvDefaults.Strict))
         {
             var records = csv.GetRecords<GlobalMetaRecord>();
             foreach (GlobalMetaRecord mr in records)

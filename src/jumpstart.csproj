@@ -28,12 +28,11 @@
 </ItemGroup>
 
 <ItemGroup>
-  <PackageReference Include="CsvHelper" Version="33.0.1" />
+  <PackageReference Include="CsvHelper" Version="34.1.0" />
+  <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="10.0.16" />
   <PackageReference Include="razorlight" Version="2.3.1" />
 </ItemGroup>
 <Target Name="CopyFiles">
-<Copy
-      SourceFiles="$(SourceDir)\templates"
-      DestinationFolder="$(TargetDir)\templates" />
+<Copy SourceFiles="$(SourceDir)\templates" DestinationFolder="$(TargetDir)\templates" />
 </Target>
 </Project>
