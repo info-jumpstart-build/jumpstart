@@ -62,7 +62,7 @@ namespace @Model.Name
                 } 
                 else
                 { 
-                    throw new Exception($"Principal {OpRoleMemberLogic.CurrentUser} is not authorized for {domainObj}.{method.Name}.");
+                    throw new NotAuthorizedException($"Principal {OpRoleMemberLogic.CurrentUser} is not authorized for {domainObj}.{method.Name}.");
                 }
             });
 
@@ -174,7 +174,9 @@ namespace @Model.Name
                if (action != null) action.Invoke(DomainObj, targetMethod, args ?? Array.Empty<object>());
             }
 
-            var result = targetMethod.Invoke(Target, args);
+            // DoNotWrapExceptions: a refusal thrown by logic code must reach the caller as
+            // itself, not as a TargetInvocationException that hides its message.
+            var result = targetMethod.Invoke(Target, BindingFlags.DoNotWrapExceptions, null, args, null);
 
             // Iterate over thread-safe collection, passing DomainObj as first parameter
             foreach (var action in ProxyAction.GetAfterActions())

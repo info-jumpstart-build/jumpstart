@@ -194,7 +194,7 @@ This enables the **generated + user** extension convention in both backends:
 - `Customer.generated.cs` / `Customer.generated.rs` (FORCE=TRUE, in `gen/`) -- regenerated every time
 - `Customer.user.cs` / `Customer.user.rs` (FORCE=FALSE, in `usr/`) -- created once, then hand-editable
 
-In C# the two halves are `partial class`es; in Rust the crate root `include!`s both files into one module. Corollary: anything *generated* code calls must be defined in *generated* code, because the generator cannot retroactively update an existing `usr/` file.
+In C# the two halves are `partial class`es (for logic, the user class inherits from the generated one); in Rust the crate root `include!`s both files into one module. Corollary: anything *generated* code calls must be defined in *generated* code, because the generator cannot retroactively update an existing `usr/` file.
 
 ### Template Syntax
 

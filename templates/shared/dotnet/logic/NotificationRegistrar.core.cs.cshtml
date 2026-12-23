@@ -29,8 +29,10 @@ namespace @(Model.Namespace)
             ProxyAction.AddAfterAction((domainObj, method, result, args) =>
             {
                 
-                // Fire-and-forget async operation to avoid blocking
-                _ = global::System.Threading.Tasks.Task.Run(async () =>
+                // Fire-and-forget async operation to avoid blocking. Inside
+                // DBPersist.transaction it waits for the commit: clients must not be
+                // told about a change they cannot read yet, or that is rolled back.
+                DBPersist.afterCommit(() => _ = global::System.Threading.Tasks.Task.Run(async () =>
                 {
                     try
                     {
@@ -57,7 +59,7 @@ namespace @(Model.Namespace)
                         // Log but don't throw - don't break the original method execution
                         Logger.Error($"Error in NotificationRegistrar AfterAction: {ex.Message}", ex);
                     }
-                });
+                }));
             });
 
             Logger.Info("NotificationRegistrar: Registered AfterAction callback with Proxy");

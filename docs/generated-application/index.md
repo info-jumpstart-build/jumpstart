@@ -71,11 +71,12 @@ Generated output is split into three top-level directories:
 
 ## Extension Convention
 
-Every domain object gets a generated + user file pair, compiled into one type:
+Every domain object gets a generated + user file pair:
 
 | | Generated (in `gen/`) | User (in `usr/`) | Mechanism |
 |---|----------------------|------------------|-----------|
 | .NET | `Customer.generated.cs` | `Customer.user.cs` | `partial class` |
+| .NET logic | `CustomerLogic.generated.cs` | `CustomerLogic.user.cs` | `CustomerUserLogic` inherits from `CustomerLogic` |
 | Rust | `Customer.generated.rs` | `Customer.user.rs` | `include!` into one module |
 
 The same pattern applies to logic classes (`CustomerLogic.*`), custom API routes (`user_api.rs` on Rust, partial controllers on .NET), web pages, and hand-written seed data (`usr/database/data`). You can re-run the generator at any time without losing customizations.

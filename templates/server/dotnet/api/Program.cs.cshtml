@@ -156,6 +156,32 @@ if (app.Environment.IsDevelopment())
 }
 app.UseCors("AllowBlazorClient");
 
+// Turns an exception from any endpoint into a plain-text reason the client can show:
+// a refusal keeps its own message (400, or 403 when not authorized); anything else is
+// logged and answered with a general one, since its text may hold SQL. Placed after
+// UseCors so that browsers on another origin are allowed to read the answer.
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (Exception ex) when (!context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested)
+    {
+        RefusedException? refused = RefusedException.Find(ex);
+
+        if (refused != null)
+            Logger.Info($"Refused {context.Request.Method} {context.Request.Path}: {refused.Message}");
+        else
+            Logger.Error($"Unhandled error in {context.Request.Method} {context.Request.Path}: {ex.Message}", ex);
+
+        context.Response.StatusCode = refused is NotAuthorizedException ? 403 : refused != null ? 400 : 500;
+        context.Response.ContentType = "text/plain; charset=utf-8";
+        await context.Response.WriteAsync(refused?.Message
+            ?? "The server could not complete this request. The details are in the API server's log.");
+    }
+});
+
 //app.UseHttpsRedirection();
 
 @if (!Model.NoAuth)

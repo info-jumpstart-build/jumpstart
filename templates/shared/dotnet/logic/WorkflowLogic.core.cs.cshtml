@@ -61,7 +61,18 @@ namespace @Model.Namespace
             Logger.Debug($"WorkflowCoreLogic.update: workflowId={workflowId}");
             // Core logic for updating a workflow
             base.update(workflowId, workflow);
-            InvokeExecutionStatusHandler(workflow.exec_status_id, workflow);
+
+            // The status handlers only record history in core.exec_log. The workflow
+            // row itself is already saved, so a failed history write is logged, not
+            // thrown -- it must not stop the workflow's script from running.
+            try
+            {
+                InvokeExecutionStatusHandler(workflow.exec_status_id, workflow);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"WorkflowCoreLogic.update: Error recording execution history for workflow {workflowId}: {ex.Message}", ex);
+            }
         }
 
         public virtual async global::System.Threading.Tasks.Task run( long workflowId)

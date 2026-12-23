@@ -10,6 +10,11 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
 
+  <!-- Hand-written endpoints: partial controllers or new ones -->
+  <ItemGroup>
+    <Compile Include="..\..\..\usr\server\api\**\*.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.4.0" />
     <!-- Auth0 JWT Bearer validation -->

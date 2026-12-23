@@ -11,9 +11,9 @@ main {
   flex: 1;
   /* Flex items default to min-width: auto, which lets a wide child (e.g. a
      DataTable with many columns) inflate main -- and with it the sticky
-     top-row parent menu -- past the viewport instead of staying put. min-width: 0
+     top-row -- past the viewport instead of staying put. min-width: 0
      lets main shrink to the row's available space; the wide content then
-     scrolls inside .content below instead of pushing the menu off-screen. */
+     scrolls inside .content below instead of pushing Home and Chat off-screen. */
   min-width: 0;
 }
 
@@ -39,6 +39,23 @@ main {
   text-decoration: none;
 }
 
+/* Home and Chat are .nav-link buttons outside a bootstrap .nav, which is what
+   normally sets their layout and padding. */
+.top-row button.nav-link {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  background: none;
+  border: 0;
+  padding: 0.5rem 0;
+  margin-left: 1.5rem;
+  white-space: nowrap;
+}
+
+.top-row button.nav-link .bi {
+  margin-right: 0.5rem;
+}
+
 .top-row a:hover,
 .top-row .btn-link:hover {
   text-decoration: underline;
@@ -50,10 +67,6 @@ main {
 }
 
 @media (max-width: 640.98px) {
-  .top-row {
-    justify-content: space-between;
-  }
-
   .top-row a,
   .top-row .btn-link {
     margin-left: 0;
@@ -70,6 +83,11 @@ main {
     height: 100vh;
     position: sticky;
     top: 0;
+    flex-shrink: 0;
+    /* A column, so that NavMenu's item list takes the height left over by the
+       brand and the category combo box, and scrolls within it. */
+    display: flex;
+    flex-direction: column;
   }
 
   .top-row {
@@ -92,8 +110,8 @@ main {
 }
 
 /* Wide page content (e.g. a DataTable with many columns) scrolls inside
-   this box instead of stretching main -- keeps the sticky top-row parent
-   menu and login display fully visible regardless of window width. */
+   this box instead of stretching main -- keeps the sticky top-row's
+   links and login display fully visible regardless of window width. */
 .content {
   overflow-x: auto;
 }

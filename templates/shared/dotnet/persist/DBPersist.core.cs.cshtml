@@ -1,5 +1,6 @@
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Text;
 using System.Configuration;
@@ -12,7 +13,9 @@ namespace @Model.Name
 {
     public class DBPersist
     {
-        private static readonly Dictionary<string, BaseObject> _queryCache = new Dictionary<string, BaseObject>();
+        // Shared by every request, and web pages send several at once. A plain
+        // Dictionary can be damaged by simultaneous writes, after which lookups fail.
+        private static readonly ConcurrentDictionary<string, BaseObject> _queryCache = new();
         private static readonly IDBPersist _auditPersist = new DBPersistAudit();
         private static readonly IDBPersist _basicPersist = new DBPersistBasic();
         private static readonly IDBPersist _importPersist = new DBPersistImport();
@@ -44,13 +47,12 @@ namespace @Model.Name
 
             try
             {
-                IDatabaseProvider provider = DatabaseProviderFactory.CreateProvider(connectionName);
-                string connectionStr = Config.getDbConnection(connectionName);
-
-                using (DbConnection connection = provider.CreateConnection(connectionStr))
+                withConnection(connectionName, (provider, connection, transaction) =>
                 {
                     using (DbCommand command = provider.CreateCommand(sql, connection))
                     {
+                        command.Transaction = transaction;
+
                         using (DbDataReader rdr = command.ExecuteReader())
                         {
                             while (rdr.Read())
@@ -60,7 +62,7 @@ namespace @Model.Name
                             }
                         }
                     }
-                }
+                });
             }
             catch (Exception ex)
             {
@@ -211,19 +213,22 @@ namespace @Model.Name
             execCmd(sql, null, connectionName);
         }
 
+        /// <summary>
+        /// Executes a non-query statement (insert/update/delete). Failures are logged
+        /// and rethrown; a caller for which the write is best-effort must catch.
+        /// </summary>
         public static void execCmd(string sql, Dictionary<string, object> parameters = null, string connectionName = "default")
         {
             try
             {
                 Logger.Sql($"Executing sql {sql} on connection '{connectionName}'.");
 
-                IDatabaseProvider provider = DatabaseProviderFactory.CreateProvider(connectionName);
-                string connectionStr = Config.getDbConnection(connectionName);
-
-                using (DbConnection connection = provider.CreateConnection(connectionStr))
+                withConnection(connectionName, (provider, connection, transaction) =>
                 {
                     using (DbCommand command = provider.CreateCommand(sql, connection))
                     {
+                        command.Transaction = transaction;
+
                         if (parameters != null)
                         {
                             foreach (var param in parameters)
@@ -234,12 +239,179 @@ namespace @Model.Name
 
                         command.ExecuteNonQuery();
                     }
-                }
+                });
             }
             catch(Exception x)
             {
                 Logger.Error(x.Message + ": " + sql + " on connection '" + connectionName + "'");
                 Logger.Debug($"Parameters: {string.Join(", ", parameters?.Select(p => $"{p.Key}={p.Value}") ?? new string[0])}");
+
+                // Rethrow, as select() does: a failed write must reach the caller, or
+                // the import tool and REST API report success for rows never saved.
+                // The SQL is only logged, not put in the message, because update
+                // statements carry column values inline.
+                throw new Exception($"Database write failed on connection '{connectionName}': {x.Message}", x);
+            }
+        }
+
+        /// <summary>
+        /// Executes several non-query statements, in order, in one transaction on one
+        /// connection: either all of them take effect or none do. Joins the current
+        /// transaction if there is one. Failures are logged and rethrown, as in execCmd.
+        /// </summary>
+        public static void execTransaction(IEnumerable<(string sql, Dictionary<string, object> parameters)> statements, string connectionName = "default")
+        {
+            transaction(() =>
+            {
+                foreach (var (sql, parameters) in statements)
+                    execCmd(sql, parameters, connectionName);
+            }, connectionName);
+        }
+
+        // ── TRANSACTIONS ────────────────────────────────────────────────────
+
+        private sealed class AmbientTransaction
+        {
+            public string ConnectionName;
+            public IDatabaseProvider Provider;
+            public DbConnection Connection;
+            public DbTransaction Transaction;
+            public Exception Failure;
+            public AmbientTransaction Outer;
+            public readonly List<Action> AfterCommit = new List<Action>();
+        }
+
+        // Per thread, not AsyncLocal: an AsyncLocal would flow into tasks started
+        // inside the transaction (notifications, for one), which would then share its
+        // connection with this thread, or use it after it was closed.
+        [ThreadStatic]
+        private static AmbientTransaction _transaction;
+
+        private static AmbientTransaction findTransaction(string connectionName)
+        {
+            for (AmbientTransaction t = _transaction; t != null; t = t.Outer)
+                if (t.ConnectionName == connectionName) return t;
+            return null;
+        }
+
+        /// <summary>
+        /// Runs work in one database transaction: every read and write made through
+        /// DBPersist or a logic class inside it, on this thread and connection, takes
+        /// effect together when work returns, or not at all if it throws.
+        ///
+        ///     DBPersist.transaction(() =>
+        ///     {
+        ///         DealLogic.Create().insert(deal);
+        ///         foreach (var side in sides) DealSideLogic.Create().insert(side);
+        ///     });
+        ///
+        /// A nested call joins the outer transaction. If any statement or nested call
+        /// fails, the whole transaction is rolled back, even if the exception was caught.
+        /// work must be synchronous, and must not query from inside a select callback.
+        /// Objects passed in keep any ids they were given, even after a rollback.
+        /// </summary>
+        public static void transaction(Action work, string connectionName = "default")
+        {
+            AmbientTransaction outer = findTransaction(connectionName);
+            if (outer != null)
+            {
+                try
+                {
+                    work();
+                }
+                catch (Exception ex)
+                {
+                    outer.Failure ??= ex;
+                    throw;
+                }
+                return;
+            }
+
+            IDatabaseProvider provider = DatabaseProviderFactory.CreateProvider(connectionName);
+            var current = new AmbientTransaction { ConnectionName = connectionName, Provider = provider, Outer = _transaction };
+
+            using (current.Connection = provider.CreateConnection(Config.getDbConnection(connectionName)))
+            using (current.Transaction = current.Connection.BeginTransaction())
+            {
+                _transaction = current;
+                try
+                {
+                    work();
+                }
+                finally
+                {
+                    _transaction = current.Outer;
+                }
+
+                // PostgreSQL answers COMMIT after a failed statement with a silent rollback,
+                // so a failure that work caught has to be reported here.
+                if (current.Failure != null)
+                    throw new Exception($"Transaction rolled back on connection '{connectionName}': {current.Failure.Message}", current.Failure);
+
+                // Disposing the transaction without reaching this line rolls it back.
+                current.Transaction.Commit();
+            }
+
+            // The changes are saved, so a failure here is logged, not thrown.
+            foreach (Action action in current.AfterCommit)
+            {
+                try
+                {
+                    action();
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error($"Error in after-commit action: {ex.Message}", ex);
+                }
+            }
+        }
+
+        /// <summary>
+        /// As transaction(Action), returning what work returns.
+        /// </summary>
+        public static TResult transaction<TResult>(Func<TResult> work, string connectionName = "default")
+        {
+            if (typeof(global::System.Threading.Tasks.Task).IsAssignableFrom(typeof(TResult)))
+                throw new ArgumentException("DBPersist.transaction needs synchronous work: a task would still be running at the commit.");
+
+            TResult result = default;
+            transaction(() => { result = work(); }, connectionName);
+            return result;
+        }
+
+        /// <summary>
+        /// Runs action once the current transaction has committed, and never if it is
+        /// rolled back. Runs it immediately when there is no transaction.
+        /// </summary>
+        public static void afterCommit(Action action, string connectionName = "default")
+        {
+            AmbientTransaction current = findTransaction(connectionName);
+            if (current == null) action();
+            else current.AfterCommit.Add(action);
+        }
+
+        // Runs body on the current transaction's connection, or on a new one.
+        private static void withConnection(string connectionName, Action<IDatabaseProvider, DbConnection, DbTransaction> body)
+        {
+            AmbientTransaction current = findTransaction(connectionName);
+            if (current != null)
+            {
+                try
+                {
+                    body(current.Provider, current.Connection, current.Transaction);
+                }
+                catch (Exception ex)
+                {
+                    current.Failure ??= ex;
+                    throw;
+                }
+                return;
+            }
+
+            IDatabaseProvider provider = DatabaseProviderFactory.CreateProvider(connectionName);
+            using (DbConnection connection = provider.CreateConnection(Config.getDbConnection(connectionName)))
+            {
+                body(provider, connection, null);
             }
         }
 
@@ -396,10 +568,10 @@ namespace @Model.Name
 
         public static BaseObject GetQueryByName(string queryName, string connectionName = "default")
         {
-            if (_queryCache.ContainsKey(queryName))
+            if (_queryCache.TryGetValue(queryName, out BaseObject cached))
             {
                 Logger.Debug($"Query '{queryName}' found in cache");
-                return _queryCache[queryName];
+                return cached;
             }
 
             IDatabaseProvider provider = DatabaseProviderFactory.CreateProvider(connectionName);
@@ -504,7 +676,7 @@ namespace @Model.Name
 
         public static BaseObject RefreshQueryByName(string queryName)
         {
-            _queryCache.Remove(queryName);
+            _queryCache.TryRemove(queryName, out _);
             Logger.Debug($"Query '{queryName}' removed from cache for refresh");
             return GetQueryByName(queryName);
         }

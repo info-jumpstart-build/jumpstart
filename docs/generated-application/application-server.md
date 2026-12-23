@@ -49,8 +49,34 @@ The API is a **single generic router** (`main.generated.rs`): every route is par
 
 ## Custom API Endpoints
 
-- **.NET** — controllers are `partial class`; add endpoints in a user partial file without touching generated code.
+- **.NET** — every `.cs` file under `usr/server/api/` is compiled into the API. Controllers are `partial class`, so add endpoints to a generated one, or write a new controller:
+
+  ```csharp
+  // usr/server/api/Customer.api.user.cs
+  using Microsoft.AspNetCore.Mvc;
+
+  namespace crm.Controllers
+  {
+      public partial class CustomerController
+      {
+          [HttpPost("{id}/recalculate")]
+          public void Recalculate(long id) => CustomerLogic.Create().recalculate(id);
+      }
+  }
+  ```
 - **Rust** — the generated router falls through to `usr/server/api/user_api.rs` (`FORCE=FALSE` stub): return `Some(Response)` to handle a route, `None` to 404. Example: `jumptest` adds `POST /api/testplan/generate/{id}` this way.
+
+### Errors (.NET)
+
+Every endpoint, generated or custom, answers a failure with a plain-text reason, which the React edit pages show above the form:
+
+| Logic code throws | Status | Body |
+|---|---|---|
+| `RefusedException` | 400 | Its message, as written |
+| `NotAuthorizedException` (thrown by the authorization hook) | 403 | Its message |
+| Anything else | 500 | A general message. The real one is in the API log, because it may hold SQL |
+
+A `RefusedException` is still found when another exception wraps it, for example one from an event script or a transaction.
 
 ## Logic Layer
 
@@ -84,9 +110,11 @@ Result
 Logic classes are obtained through a factory that wraps them in a reflective proxy:
 
 ```csharp
-var logic = CustomerLogic.Create();   // DispatchProxy-wrapped ICustomerLogic
+var logic = CustomerLogic.Create();   // DispatchProxy-wrapped CustomerUserLogic
 var customers = logic.select<CustomerView>();
 ```
+
+The wrapped object is the hand-editable `CustomerUserLogic`, which inherits from the generated `CustomerLogic`, and `Create()` returns `ICustomerUserLogic`, which inherits from `ICustomerLogic`. An exception thrown by logic code reaches the caller unchanged.
 
 `ProxyAction.AddBeforeAction(...)` / `AddAfterAction(...)` register additional cross-cutting hooks.
 
@@ -107,20 +135,34 @@ Custom methods are first-class: they run through the same authorization and audi
 
 ### .NET
 
-Override any virtual operation, or add new ones, in the user partial class:
+Override any generated operation, or add new ones, in the user class. Declare new methods in the user interface so they can be called through `CustomerLogic.Create()`:
 
 ```csharp
-// usr: CustomerLogic.user.cs
-public partial class CustomerLogic
+// usr/shared/logic/CustomerLogic.user.cs
+public interface ICustomerUserLogic : ICustomerLogic
 {
+    void recalculate(long id);
+}
+
+public class CustomerUserLogic : CustomerLogic, ICustomerUserLogic
+{
+    public CustomerUserLogic() { }
+
     public override void insert(Customer customer)
     {
-        // pre-work
+        if (string.IsNullOrEmpty(customer.name)) throw new RefusedException("A customer needs a name.");
         base.insert(customer);
-        // post-work
     }
+
+    public void recalculate(long id) { /* ... */ }
 }
 ```
+
+- The generated REST `POST` calls `put`, not `insert`, and `PUT` calls `update`. A rule for every save must cover all three.
+- Calls inside the class (`base.insert(...)`, `get(id)`) skip the proxy. `OtherLogic.Create()` goes through it, so it is authorized and audited again.
+- Throw `RefusedException` to refuse an operation for a reason the user can act on. See [Errors](#errors-net).
+- The import tool writes through `DBPersist` directly, so it does not run overrides.
+- **Upgrading:** user files generated before this change need `ICustomerUserLogic : ICustomerLogic` and a `public` constructor, or the logic project does not compile. If you never edited them, delete them and regenerate.
 
 ### Rust
 
@@ -163,6 +205,23 @@ Identical in both backends: insert an `operation` row (`objectname` = domain, `m
 | **Import** | (import tool only) | preserves pre-assigned `id`/`txn_id` from data files; enabled process-wide by `set_import_mode(true)` |
 
 Both strategies stamp `created_by`, `last_updated`, and `last_updated_by` automatically.
+
+### Transactions (.NET)
+
+Each call normally commits on its own. `DBPersist.transaction` makes several take effect together, or not at all if anything throws:
+
+```csharp
+DBPersist.transaction(() =>
+{
+    OrderLogic.Create().insert(order);
+    foreach (var line in lines) OrderLineLogic.Create().insert(line);
+});
+```
+
+- Reads and writes on the same thread and connection join it, including those in logic classes and event scripts. Nested calls join the outer transaction.
+- If any statement inside fails, everything is rolled back, even if the code caught the exception.
+- The work must be synchronous, and must not run a query from inside a `select` callback.
+- Change notifications are sent after the commit. Use `DBPersist.afterCommit(...)` for anything else that should wait.
 
 ### Column metadata
 

@@ -41,6 +41,8 @@ Node web layout,model,web/nodejs/src/layout/NavMenu.tsx.cshtml,./gen/web/src/lay
 Node web layout,model,web/nodejs/src/layout/NavMenu.css,./gen/web/src/layout,TRUE
 Node web components,model,web/nodejs/src/components/DataTable.tsx.cshtml,./gen/web/src/components,TRUE
 Node web components,model,web/nodejs/src/components/DataTable.css,./gen/web/src/components,TRUE
+Node web components,model,web/nodejs/src/components/columnFilters.tsx,./gen/web/src/components,TRUE
+Node web components,model,web/nodejs/src/components/columnFilters.css,./gen/web/src/components,TRUE
 Node web components,model,web/nodejs/src/components/ChatSidebar.tsx,./gen/web/src/components,TRUE
 Node web components,model,web/nodejs/src/components/ChatSidebar.css,./gen/web/src/components,TRUE
 Node web pages,object,web/nodejs/src/pages/Listtemplate.tsx.cshtml,./gen/web/src/pages,TRUE

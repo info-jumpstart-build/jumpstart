@@ -83,6 +83,25 @@ namespace jumpstart {
             }
         }
 
+        /// <summary>
+        /// Which column-heading filter a generated Node/React list page gives a column
+        /// (see web/nodejs/src/components/columnFilters.tsx). A name taken from another
+        /// table is a drop-down list, since its values repeat from row to row, and so is
+        /// an is_... flag, which is stored as 0 or 1.
+        /// </summary>
+        public static string ToFilterKind(string name, string dotNetType, bool isForeignKeyColumn = false)
+        {
+            if (name.StartsWith("is_")) return "choice";
+
+            switch (ToFormKind(dotNetType))
+            {
+                case "boolean": return "choice";
+                case "date": return "date";
+                case "number": return "number";
+                default: return isForeignKeyColumn ? "choice" : "text";
+            }
+        }
+
         public static readonly Dictionary<string, string> DataTypeMap = new()
         {
             { "integer", "int" },

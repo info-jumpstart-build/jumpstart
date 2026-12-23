@@ -43,29 +43,31 @@ namespace @namespaceName
 
         /// <summary>
         /// Creates and initializes a proxy instance of the logic implementation for the domain object.
+        /// The proxied instance is the hand-editable @(domainObj)UserLogic (usr/shared/logic), so methods it
+        /// overrides or adds are what every caller gets.
         /// </summary>
-        /// <returns>An initialized proxy implementing <see cref="I@(domainObj)Logic"/>.</returns>
-        public static I@(domainObj)Logic Create()
+        /// <returns>An initialized proxy implementing <see cref="I@(domainObj)UserLogic"/>.</returns>
+        public static I@(domainObj)UserLogic Create()
         {
-            var @(domainVar) = new @(domainObj)Logic();
+            var @(domainVar) = new @(domainObj)UserLogic();
 
-            var proxy = DispatchProxy.Create<I@(domainObj)Logic, Proxy<I@(domainObj)Logic>>();
-            ((Proxy<I@(domainObj)Logic>)proxy).Initialize();
-            ((Proxy<I@(domainObj)Logic>)proxy).Target = @(domainVar);
-            ((Proxy<I@(domainObj)Logic>)proxy).DomainObj = "@(domainObj)";
+            var proxy = DispatchProxy.Create<I@(domainObj)UserLogic, Proxy<I@(domainObj)UserLogic>>();
+            ((Proxy<I@(domainObj)UserLogic>)proxy).Initialize();
+            ((Proxy<I@(domainObj)UserLogic>)proxy).Target = @(domainVar);
+            ((Proxy<I@(domainObj)UserLogic>)proxy).DomainObj = "@(domainObj)";
 
             return proxy;
         }
 
         /// <summary>
-        /// Creates a direct (non-proxied) instance of the logic class, bypassing authorization enforcement.
+        /// Creates a direct (non-proxied) instance of the user logic class, bypassing authorization enforcement.
         /// Use only in contexts where no security principal is available, such as import/export tests
         /// running against an empty database.
         /// </summary>
-        /// <returns>A direct <see cref="@(domainObj)Logic"/> instance implementing <see cref="I@(domainObj)Logic"/>.</returns>
-        public static I@(domainObj)Logic Unsafe()
+        /// <returns>A direct <see cref="@(domainObj)UserLogic"/> instance implementing <see cref="I@(domainObj)UserLogic"/>.</returns>
+        public static I@(domainObj)UserLogic Unsafe()
         {
-            return new @(domainObj)Logic();
+            return new @(domainObj)UserLogic();
         }
 
         /// <summary>

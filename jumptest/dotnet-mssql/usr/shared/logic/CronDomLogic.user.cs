@@ -5,14 +5,14 @@ using System;
 namespace jumptest
 {
    
-    public interface ICronDomUserLogic
+    public interface ICronDomUserLogic : ICronDomLogic
     {
         // User-defined methods
     }
 
     public class CronDomUserLogic : CronDomLogic, ICronDomUserLogic
     {
-        protected CronDomUserLogic()
+        public CronDomUserLogic()
         {
            
         }

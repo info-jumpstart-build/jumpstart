@@ -37,7 +37,9 @@ For each domain object the generator emits a **list page** and an **edit page** 
 ### Page behavior
 
 - **List pages** display the object's RWK columns in a `DataTable`, with a context menu for open/delete (and custom actions), and navigate to the edit page on selection.
+- **Column filters (React):** each column heading on a list page has a filter chosen from the column's type (`TypeMapping.ToFilterKind`). Text matches anywhere; numbers and dates accept `5`, `>5`, `<=5` and `5..10`, and a partial date such as `2026-12` covers the whole period; foreign-key names and `is_` flags get a drop-down list. Filters are combined, run in the browser on the rows already loaded, and are remembered per browser tab. Any other `DataTable` can have them by setting `filterKey`.
 - **Edit pages** render one input per column based on its `InputType` (Text, TextArea, Number, Date, Radio), dropdowns for `enum` FKs (fed by the `/api/{entity}/enum` endpoints), tabs for `parent` child collections, and a History tab for audited objects.
+- **React layout:** a combo box at the top of the left pane lists the menu categories, and the menu of the chosen one appears below it. Choosing a category changes only the menu, not the page. The top strip holds Home, Chat and the login display. (Blazor shows the categories across the top.)
 - **Navigation** is data-driven: the menu tree comes from `GET /api/NavMenu/byparent`, generated from the metadata's `NAV_MENU` column. A table's `URI` override can point its menu entry at a custom page.
 
 ## Real-Time Updates

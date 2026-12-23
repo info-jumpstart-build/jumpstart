@@ -82,6 +82,18 @@ impl DbConnection {
     pub fn execute(&mut self, sql: &str) -> Result<u64, PersistError> {
         Ok(self.client.execute(sql, &[])?)
     }
+
+    /// Run several non-query statements, in order, in one transaction: either
+    /// all take effect or none do (an uncommitted transaction rolls back when
+    /// dropped).
+    pub fn execute_all(&mut self, statements: &[&str]) -> Result<(), PersistError> {
+        let mut transaction = self.client.transaction()?;
+        for sql in statements {
+            transaction.execute(*sql, &[])?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
 }
 
 /// Convert a postgres Row to a column-value map. Temporal / decimal / uuid

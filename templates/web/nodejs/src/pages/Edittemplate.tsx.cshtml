@@ -556,17 +556,19 @@ foreach (var map in mapRelationships)
     // browser confirm() the Blazor Edit page uses via JS interop below --
     // keeps both clients' delete confirmation behavior identical.
     if (!window.confirm(`Delete this @(label)? This cannot be undone.`)) return;
+    setSaveError(null);
     try {
       await api.del(`/api/@(domainVar)/${id}`);
     } catch (err) {
       console.error("Edit@(domainObj): error deleting @(domainVar)", err);
+      setSaveError(err instanceof Error ? err.message : String(err));
       return;
     }
     navigate(returnUrl ?? "/@(domainVar)");
   }
 
   const rwkString = @(rwkArrayLiteral)
-    .filter((v) => v !== null && v !== undefined && v !== "")
+    .filter((v: unknown) => v !== null && v !== undefined && v !== "")
     .join(" ");
 
   // The "id" field is dropped from the form entirely while creating a new

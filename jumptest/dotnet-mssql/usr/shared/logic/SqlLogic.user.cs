@@ -5,14 +5,14 @@ using System;
 namespace jumptest
 {
    
-    public interface ISqlUserLogic
+    public interface ISqlUserLogic : ISqlLogic
     {
         // User-defined methods
     }
 
     public class SqlUserLogic : SqlLogic, ISqlUserLogic
     {
-        protected SqlUserLogic()
+        public SqlUserLogic()
         {
            
         }

@@ -12,14 +12,19 @@ using System;
 namespace @Model.Namespace
 {
    
-    public interface I@(Model.DomainObj)UserLogic
+    // Declare methods added to @(Model.DomainObj)UserLogic here, so callers can reach them
+    // through @(Model.DomainObj)Logic.Create(). Each one needs a core.operation row
+    // (objectname '@(Model.DomainObj)', methodname = the method) mapped to a role.
+    public interface I@(Model.DomainObj)UserLogic : I@(Model.DomainObj)Logic
     {
         // User-defined methods
     }
 
+    // @(Model.DomainObj)Logic.Create() returns this class: override a generated method to
+    // change what it does, and call base to keep the generated behavior.
     public class @(Model.DomainObj)UserLogic : @(Model.DomainObj)Logic, I@(Model.DomainObj)UserLogic
     {
-        protected @(Model.DomainObj)UserLogic()
+        public @(Model.DomainObj)UserLogic()
         {
            
         }

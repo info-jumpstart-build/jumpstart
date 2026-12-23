@@ -5,14 +5,14 @@ using System;
 namespace jumptest
 {
    
-    public interface IOnFailureUserLogic
+    public interface IOnFailureUserLogic : IOnFailureLogic
     {
         // User-defined methods
     }
 
     public class OnFailureUserLogic : OnFailureLogic, IOnFailureUserLogic
     {
-        protected OnFailureUserLogic()
+        public OnFailureUserLogic()
         {
            
         }

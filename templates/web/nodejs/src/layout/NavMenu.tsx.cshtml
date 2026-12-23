@@ -1,83 +1,124 @@
-// Mirrors web/blazor/Layout/NavMenuLayout.razor.cshtml -- the sidebar showing
-// child menu items for whichever top-level parent is currently selected in
-// MainLayout. Auto-navigates to the first child link when the parent
-// changes, same as the Blazor version's `shouldNavigate` logic.
-import { useEffect, useRef, useState } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
+// The left navigation pane: a combo box of menu categories (the top-level,
+// parent_id=0 rows of core.nav_menu, generated from the metadata's NAV_MENU
+// column) and, below it, the menu of the chosen category. A combo box rather
+// than a row of buttons, so that any number of categories fits.
+//
+// Differs from web/blazor/Layout, which still shows the categories across the
+// top of the page.
+import { useEffect, useState } from "react";
+import { NavLink } from "react-router-dom";
 import { useApiClient } from "../api/apiClient";
 import type { NavMenu as NavMenuItem } from "../types/NavMenu";
 import "./NavMenu.css";
 
-interface NavMenuProps {
-  selectedParentId: number | null;
-}
+// Remembers the category across a page reload, separately for each browser tab.
+// Stored by name, because ids change when the database is rebuilt.
+const CATEGORY_KEY = "navMenuCategory";
 
-export default function NavMenu({ selectedParentId }: NavMenuProps) {
+export default function NavMenu() {
   const api = useApiClient();
-  const navigate = useNavigate();
 
-  const [collapsed, setCollapsed] = useState(true);
-  const [childMenuList, setChildMenuList] = useState<NavMenuItem[] | null>(null);
-  const [selectedParentName, setSelectedParentName] = useState<string | null>(null);
-  const previousParentId = useRef<number | null>(null);
+  const [categories, setCategories] = useState<NavMenuItem[] | null>(null);
+  const [categoryId, setCategoryId] = useState<number | null>(null);
+  const [items, setItems] = useState<NavMenuItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // Narrow screens only: the pane is stacked above the page there, so the menu
+  // stays closed until asked for. Wide screens always show it (NavMenu.css).
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    if (selectedParentId == null) {
-      setChildMenuList(null);
-      setSelectedParentName(null);
-      previousParentId.current = null;
-      return;
-    }
-
-    const parentChanged = previousParentId.current !== selectedParentId;
     let cancelled = false;
 
-    Promise.all([
-      api.get<NavMenuItem[]>(`/api/navmenu/byparent?parent_id=${selectedParentId}&orderby=ordinal`),
-      api.get<NavMenuItem>(`/api/navmenu/${selectedParentId}`),
-    ]).then(([children, parent]) => {
-      if (cancelled) return;
-      setChildMenuList(children);
-      setSelectedParentName(parent?.name ?? null);
+    api
+      .get<NavMenuItem[]>("/api/navmenu/byparent?parent_id=0&orderby=ordinal")
+      .then((data) => {
+        if (cancelled) return;
+        const saved = sessionStorage.getItem(CATEGORY_KEY);
+        const initial = data.find((c) => c.name === saved) ?? data[0];
+        setCategories(data);
+        setCategoryId(initial?.id ?? null);
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setError(`Menu error: ${err.message}`);
+      });
 
-      if (parentChanged && children.length > 0 && children[0].link) {
-        navigate(children[0].link);
-      }
-    });
-
-    previousParentId.current = selectedParentId;
     return () => {
       cancelled = true;
     };
-  }, [selectedParentId, api, navigate]);
+  }, [api]);
+
+  useEffect(() => {
+    if (categoryId == null) return;
+
+    let cancelled = false;
+    setItems(null);
+    setError(null);
+
+    api
+      .get<NavMenuItem[]>(`/api/navmenu/byparent?parent_id=${categoryId}&orderby=ordinal`)
+      .then((data) => {
+        if (!cancelled) setItems(data);
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setError(`Menu error: ${err.message}`);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [categoryId, api]);
+
+  // Only the menu below changes: the page stays where it is, so looking through
+  // the categories never discards a half-filled form.
+  function selectCategory(id: number) {
+    const category = categories?.find((c) => c.id === id);
+    if (category) sessionStorage.setItem(CATEGORY_KEY, category.name);
+    setCategoryId(id);
+    setOpen(true);
+  }
 
   return (
-    <div className={`${collapsed ? "collapse" : ""} nav-scrollable`} onClick={() => setCollapsed((c) => !c)}>
-      <nav className="nav flex-column">
-        {selectedParentId != null && selectedParentName && (
-          <div className="nav-section-header px-3 py-2">
-            <h6 className="text-muted mb-0">{selectedParentName}</h6>
-          </div>
-        )}
+    <>
+      <div className="nav-category">
+        <select
+          className="form-select"
+          aria-label="Menu category"
+          value={categoryId ?? ""}
+          disabled={!categories?.length}
+          onChange={(e) => selectCategory(Number(e.target.value))}
+        >
+          {!categories?.length && <option value="">{categories || error ? "No menu" : "Loading menu..."}</option>}
+          {categories?.map((category) => (
+            <option key={category.id} value={category.id}>
+              {category.name}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="nav-menu-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          Menu
+        </button>
+      </div>
 
-        {selectedParentId != null && childMenuList == null && (
-          <p>
-            <em>Loading menu items...</em>
+      <div className={`nav-scrollable ${open ? "open" : ""}`}>
+        {error && (
+          <p className="nav-message" role="alert">
+            {error}
           </p>
         )}
+        {!error && categoryId != null && items == null && <p className="nav-message">Loading menu items...</p>}
 
-        {childMenuList != null && childMenuList.length > 0 && (
-          <div className="nav-content">
-            {childMenuList.map((child) => (
-              <div className="nav-item px-3" key={child.id}>
-                <NavLink className="nav-link" to={child.link}>
-                  <span className="bi bi-list-nested-nav-menu" aria-hidden="true"></span> {child.name}
+        {items != null && items.length > 0 && (
+          <nav className="nav flex-column nav-content">
+            {items.map((item) => (
+              <div className="nav-item px-3" key={item.id}>
+                <NavLink className="nav-link" to={item.link} onClick={() => setOpen(false)}>
+                  <span className="bi bi-list-nested-nav-menu" aria-hidden="true"></span> {item.name}
                 </NavLink>
               </div>
             ))}
-          </div>
+          </nav>
         )}
-      </nav>
-    </div>
+      </div>
+    </>
   );
 }

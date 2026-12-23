@@ -5,14 +5,14 @@ using System;
 namespace jumptest
 {
    
-    public interface IAgentStatusUserLogic
+    public interface IAgentStatusUserLogic : IAgentStatusLogic
     {
         // User-defined methods
     }
 
     public class AgentStatusUserLogic : AgentStatusLogic, IAgentStatusUserLogic
     {
-        protected AgentStatusUserLogic()
+        public AgentStatusUserLogic()
         {
            
         }

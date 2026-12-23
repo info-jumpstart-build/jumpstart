@@ -5,14 +5,14 @@ using System;
 namespace jumptest
 {
    
-    public interface INavMenuUserLogic
+    public interface INavMenuUserLogic : INavMenuLogic
     {
         // User-defined methods
     }
 
     public class NavMenuUserLogic : NavMenuLogic, INavMenuUserLogic
     {
-        protected NavMenuUserLogic()
+        public NavMenuUserLogic()
         {
            
         }

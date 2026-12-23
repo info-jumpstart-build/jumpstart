@@ -30,6 +30,14 @@ namespace @Model.Name
             // 0 (soft delete). Forcing 1 used to silently undo delete() for every
             // non-audited object (workflow, exec_log, ...). Same fix as
             // DBPersistAudit.update().
+
+            // txn_id is the primary key, and an in-place update must not change it. An
+            // object copied from a REST body that omits txn_id carries 0 here: writing
+            // that would overwrite the key on the first such update and collide on the
+            // next one.
+            if (baseObject.TryGetValue("txn_id", out object txnId) && Convert.ToInt64(txnId) == default(long))
+                baseObject.Remove("txn_id");
+
             baseObject["last_updated"] = DateTime.UtcNow;
             baseObject["last_updated_by"] = Environment.UserName;
             string sql = DBPersist.updateSql(baseObject, connectionName);

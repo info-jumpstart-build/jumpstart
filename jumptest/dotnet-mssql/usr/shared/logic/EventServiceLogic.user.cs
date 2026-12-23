@@ -5,14 +5,14 @@ using System;
 namespace jumptest
 {
    
-    public interface IEventServiceUserLogic
+    public interface IEventServiceUserLogic : IEventServiceLogic
     {
         // User-defined methods
     }
 
     public class EventServiceUserLogic : EventServiceLogic, IEventServiceUserLogic
     {
-        protected EventServiceUserLogic()
+        public EventServiceUserLogic()
         {
            
         }

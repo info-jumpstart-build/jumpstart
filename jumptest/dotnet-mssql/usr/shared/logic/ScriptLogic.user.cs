@@ -5,14 +5,14 @@ using System;
 namespace jumptest
 {
    
-    public interface IScriptUserLogic
+    public interface IScriptUserLogic : IScriptLogic
     {
         // User-defined methods
     }
 
     public class ScriptUserLogic : ScriptLogic, IScriptUserLogic
     {
-        protected ScriptUserLogic()
+        public ScriptUserLogic()
         {
            
         }

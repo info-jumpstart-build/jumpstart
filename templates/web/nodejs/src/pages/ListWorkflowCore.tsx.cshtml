@@ -35,7 +35,7 @@
     // templates/core/core.csv -- so this naturally produces both
     // "exec_status_name" and "exec_status_image" the same way any other FK
     // with multiple RWK columns would.
-    var fkViewColumns = new List<(string Key, string Label, string TsType)>();
+    var fkViewColumns = new List<(string Key, string Label, string TsType, string Filter)>();
     var usedAliases = new HashSet<string>();
     foreach (var fk in workflowObj.Attributes)
     {
@@ -59,7 +59,7 @@
             if (rwkAttr.RWK != "1") { continue; }
             var key = alias + "_" + rwkAttr.Name;
             var colLabel = fk.Label + (rwkAttr.Name.ToLower().StartsWith("name") ? "" : " " + rwkAttr.Label);
-            fkViewColumns.Add((key, colLabel, TypeMapping.ToTsType(rwkAttr.DotNetType)));
+            fkViewColumns.Add((key, colLabel, TypeMapping.ToTsType(rwkAttr.DotNetType), TypeMapping.ToFilterKind(rwkAttr.Name, rwkAttr.DotNetType, true)));
         }
     }
 
@@ -69,17 +69,17 @@
     // visible column list and only used as the image src for
     // "exec_status_name" below (mirrors Blazor's ListWorkflowCore
     // HiddenColumns/ImageColumns, hardcoded there the same way).
-    var displayColumns = new List<(string Key, string Label, string ImageKey)>();
+    var displayColumns = new List<(string Key, string Label, string ImageKey, string Filter)>();
     foreach (var attr in workflowObj.Attributes)
     {
         if (attr.Name.EndsWith("_id")) { continue; }
-        displayColumns.Add((attr.Name, attr.Label, null));
+        displayColumns.Add((attr.Name, attr.Label, null, TypeMapping.ToFilterKind(attr.Name, attr.DotNetType)));
     }
     foreach (var col in fkViewColumns)
     {
         if (col.Key == "exec_status_image") { continue; }
         string imageKey = col.Key == "exec_status_name" ? "exec_status_image" : null;
-        displayColumns.Add((col.Key, col.Label, imageKey));
+        displayColumns.Add((col.Key, col.Label, imageKey, col.Filter));
     }
 }
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -112,12 +112,12 @@ const columns: DataTableContextMenuColumn[] = [
 {
 if (col.ImageKey == null)
 {
-<text>  { key: "@(col.Key)", label: "@(col.Label)" },
+<text>  { key: "@(col.Key)", label: "@(col.Label)", filter: "@(col.Filter)" },
 </text>
 }
 else
 {
-<text>  { key: "@(col.Key)", label: "@(col.Label)", imageKey: "@(col.ImageKey)" },
+<text>  { key: "@(col.Key)", label: "@(col.Label)", filter: "@(col.Filter)", imageKey: "@(col.ImageKey)" },
 </text>
 }
 }
@@ -257,6 +257,7 @@ export default function ListWorkflowCore() {
       <DataTableContextMenu
         data={list}
         columns={columns}
+        filterKey={DOMAIN_OBJECT_NAME}
         showActions
         showAddButton
         onEdit={onEdit}

@@ -5,14 +5,14 @@ using System;
 namespace jumptest
 {
    
-    public interface IDataSourceUserLogic
+    public interface IDataSourceUserLogic : IDataSourceLogic
     {
         // User-defined methods
     }
 
     public class DataSourceUserLogic : DataSourceLogic, IDataSourceUserLogic
     {
-        protected DataSourceUserLogic()
+        public DataSourceUserLogic()
         {
            
         }

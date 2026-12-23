@@ -233,16 +233,26 @@ namespace @(Model.Namespace).core
         }
 
         /// <summary>
-        /// Updates the agent status in the database
+        /// Updates the agent status in the database. Best-effort: the workflow has
+        /// already been dequeued when this is called, so a failed Busy/Online write
+        /// is logged rather than thrown -- throwing would drop the workflow unrun,
+        /// or hide the workflow's own error when called from a finally block.
         /// </summary>
         /// <param name="status">The new agent status</param>
         private static void UpdateAgentStatus(ServerNode.ServerNodeStatus status)
         {
             if (thisServerNode != null)
             {
-                thisServerNode.server_node_status_id = (long)status;
-                ServerNodeLogic.Create().update(thisServerNode.id, thisServerNode);
-                Logger.Debug($"ScriptAgentLogic.UpdateAgentStatus: Set server node status to {status}");
+                try
+                {
+                    thisServerNode.server_node_status_id = (long)status;
+                    ServerNodeLogic.Create().update(thisServerNode.id, thisServerNode);
+                    Logger.Debug($"ScriptAgentLogic.UpdateAgentStatus: Set server node status to {status}");
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error($"ScriptAgentLogic.UpdateAgentStatus: Error setting server node status to {status}: {ex.Message}", ex);
+                }
             }
             else
             {

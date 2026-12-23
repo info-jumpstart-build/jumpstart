@@ -4,11 +4,14 @@
 // computes the equivalent `columns` array at *generation* time (from the
 // same MetaObject.Attributes + FK-view data the C# ColumnInfo attributes
 // come from) and passes it in as a prop instead.
+import { formatValue, useColumnFilters, type FilterKind } from "./columnFilters";
 import "./DataTable.css";
 
 export interface DataTableColumn {
   key: string;
   label: string;
+  // Used only when filterKey is set; text when left out.
+  filter?: FilterKind;
 }
 
 // Deliberately unconstrained: the generated row interfaces (e.g. CustomerView)
@@ -23,12 +26,8 @@ interface DataTableProps<T> {
   onEdit?: (item: T) => void;
   onDelete?: (item: T) => void;
   onAdd?: () => void;
-}
-
-function formatValue(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (typeof value === "string" && value === "{}") return "";
-  return String(value);
+  // Set to show filters in the column headings; names where they are remembered.
+  filterKey?: string;
 }
 
 export default function DataTable<T>({
@@ -39,11 +38,14 @@ export default function DataTable<T>({
   onEdit,
   onDelete,
   onAdd,
+  filterKey,
 }: DataTableProps<T>) {
+  const { rows, cells, summary } = useColumnFilters(data, columns, filterKey);
   const colSpan = columns.length + (showActions ? 1 : 0);
 
   return (
     <>
+      {summary}
       <div className="table-responsive">
         <table className="table table-striped table-bordered table-hover">
           <thead className="table-dark">
@@ -53,6 +55,12 @@ export default function DataTable<T>({
               ))}
               {showActions && <th>Actions</th>}
             </tr>
+            {cells && (
+              <tr className="column-filter-row">
+                {cells}
+                {showActions && <th></th>}
+              </tr>
+            )}
           </thead>
           <tbody>
             {data == null ? (
@@ -67,8 +75,14 @@ export default function DataTable<T>({
                   No data available
                 </td>
               </tr>
+            ) : rows?.length === 0 ? (
+              <tr>
+                <td colSpan={colSpan} className="text-center text-muted">
+                  No rows match the filters
+                </td>
+              </tr>
             ) : (
-              data.map((item, index) => {
+              rows?.map((item, index) => {
                 const row = item as Record<string, unknown>;
                 return (
                   <tr key={String(row.id ?? index)}>

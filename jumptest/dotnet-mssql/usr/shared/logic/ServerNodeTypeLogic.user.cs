@@ -5,14 +5,14 @@ using System;
 namespace jumptest
 {
    
-    public interface IServerNodeTypeUserLogic
+    public interface IServerNodeTypeUserLogic : IServerNodeTypeLogic
     {
         // User-defined methods
     }
 
     public class ServerNodeTypeUserLogic : ServerNodeTypeLogic, IServerNodeTypeUserLogic
     {
-        protected ServerNodeTypeUserLogic()
+        public ServerNodeTypeUserLogic()
         {
            
         }

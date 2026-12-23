@@ -1,0 +1,32 @@
+.column-filter-row th {
+  padding-top: 0.25rem;
+  vertical-align: top;
+}
+
+/* !important because the app-wide .form-control rules in editForm.css use it. */
+.column-filter-row .column-filter {
+  min-width: 7rem;
+  height: 2rem;
+  padding-top: 0.125rem !important;
+  padding-bottom: 0.125rem !important;
+  font-size: 0.875rem !important;
+  font-weight: 400;
+}
+
+.column-filter-row .column-filter-date {
+  min-width: 11rem;
+}
+
+/* Marks the columns that are filtering, which may be scrolled out of view. */
+.column-filter-row .column-filter-on {
+  background-color: #e3f2b3 !important;
+}
+
+.column-filter-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  color: #6c757d;
+  font-size: 0.875rem;
+}

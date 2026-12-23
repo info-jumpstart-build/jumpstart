@@ -65,7 +65,6 @@ pub fn update<T: DomainObject>(obj: &mut T, connection_name: &str) -> Result<(),
         existing_id,
         provider.format_column_name("is_active"),
     );
-    DBPersist::exec_cmd(&deactivate_sql, connection_name)?;
 
     // Deliberately does NOT force is_active=1 here (unlike insert, above) --
     // the new version row must carry whatever is_active the caller already
@@ -80,7 +79,8 @@ pub fn update<T: DomainObject>(obj: &mut T, connection_name: &str) -> Result<(),
 
     let table = obj.base().table_name.clone();
     let sql = DBPersist::insert_sql(obj, &table, connection_name);
-    DBPersist::exec_cmd(&sql, connection_name)?;
 
-    Ok(())
+    // One transaction: if the new version cannot be inserted, the old one must
+    // stay active, or the record would vanish from every is_active = 1 read.
+    DBPersist::exec_transaction(&[&deactivate_sql, &sql], connection_name)
 }

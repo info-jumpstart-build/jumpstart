@@ -1,0 +1,35 @@
+using System;
+
+namespace @Model.Namespace
+{
+    /// <summary>
+    /// Thrown by logic code to refuse an operation for a reason the user can act on.
+    /// The API returns the message, as written, with status 400. Any other exception
+    /// is logged and returned as a general message with status 500, because its text
+    /// may hold SQL or other internals.
+    /// </summary>
+    public class RefusedException : Exception
+    {
+        public RefusedException(string message) : base(message) { }
+        public RefusedException(string message, Exception inner) : base(message, inner) { }
+
+        /// <summary>
+        /// The refusal behind an exception, looking through any that wrap it (an event
+        /// script or a transaction adds one), or null if there is none.
+        /// </summary>
+        public static RefusedException? Find(Exception? ex)
+        {
+            for (; ex != null; ex = ex.InnerException)
+                if (ex is RefusedException refused) return refused;
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The current principal may not perform the operation. The API returns 403.
+    /// </summary>
+    public class NotAuthorizedException : RefusedException
+    {
+        public NotAuthorizedException(string message) : base(message) { }
+    }
+}

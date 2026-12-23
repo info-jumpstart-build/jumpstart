@@ -5,14 +5,14 @@ using System;
 namespace jumptest
 {
    
-    public interface ITestResultUserLogic
+    public interface ITestResultUserLogic : ITestResultLogic
     {
         // User-defined methods
     }
 
     public class TestResultUserLogic : TestResultLogic, ITestResultUserLogic
     {
-        protected TestResultUserLogic()
+        public TestResultUserLogic()
         {
            
         }

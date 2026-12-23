@@ -5,14 +5,14 @@ using System;
 namespace jumptest
 {
    
-    public interface IOpRoleMemberUserLogic
+    public interface IOpRoleMemberUserLogic : IOpRoleMemberLogic
     {
         // User-defined methods
     }
 
     public class OpRoleMemberUserLogic : OpRoleMemberLogic, IOpRoleMemberUserLogic
     {
-        protected OpRoleMemberUserLogic()
+        public OpRoleMemberUserLogic()
         {
            
         }

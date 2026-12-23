@@ -189,6 +189,7 @@
   "active": "8a6fb12eb70cbc09",
   "lastOpenFiles": [
     "~$Jumpstart-MCP-Patterns.pptx",
+    "rust/llm-chat.md",
     "Jumpstart-MCP-Patterns.pptx",
     "~$Jumpstart-AI-Patterns.pptx",
     "Jumpstart-AI-Patterns.pptx",
@@ -199,7 +200,6 @@
     "getting-started.md",
     "generated-application/index.md",
     "rust/index.md",
-    "rust/llm-chat.md",
     "PLAN.md",
     "plan.txt",
     "rust/mcp-server.md",

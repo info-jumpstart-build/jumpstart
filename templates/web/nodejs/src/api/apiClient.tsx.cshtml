@@ -51,16 +51,19 @@ export interface ApiClient {
       // real reason (to whoever logs/displays err.message) instead of just
       // "403 Forbidden".
       const detail = await response.text().catch(() => "");
+      // A plain-text 400 or 403 is a reason written for the user, so it is
+      // shown as it is, without the request details.
+      const isReason = (response.status === 400 || response.status === 403)
+        && (response.headers.get("Content-Type") ?? "").startsWith("text/plain");
+      if (detail && isReason) throw new Error(detail);
       throw new Error(
         `${init?.method ?? "GET"} ${path} failed: ${response.status} ${response.statusText}${detail ? ` - ${detail}` : ""}`,
       );
     }
 
-    if (response.status === 204) {
-      return undefined as T;
-    }
-
-    return (await response.json()) as T;
+    // Delete and map saves answer with no body: 204 or an empty 200.
+    const text = await response.text();
+    return (text ? JSON.parse(text) : undefined) as T;
   }
 
   return {
@@ -91,16 +94,19 @@ function createApiClient(baseUrl: string): ApiClient {
       // See the authenticated client's request() above for why the body is
       // folded into the thrown message.
       const detail = await response.text().catch(() => "");
+      // A plain-text 400 or 403 is a reason written for the user, so it is
+      // shown as it is, without the request details.
+      const isReason = (response.status === 400 || response.status === 403)
+        && (response.headers.get("Content-Type") ?? "").startsWith("text/plain");
+      if (detail && isReason) throw new Error(detail);
       throw new Error(
         `${init?.method ?? "GET"} ${path} failed: ${response.status} ${response.statusText}${detail ? ` - ${detail}` : ""}`,
       );
     }
 
-    if (response.status === 204) {
-      return undefined as T;
-    }
-
-    return (await response.json()) as T;
+    // Delete and map saves answer with no body: 204 or an empty 200.
+    const text = await response.text();
+    return (text ? JSON.parse(text) : undefined) as T;
   }
 
   return {

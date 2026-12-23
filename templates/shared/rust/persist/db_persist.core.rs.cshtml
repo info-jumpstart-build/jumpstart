@@ -238,6 +238,27 @@ impl DBPersist {
         }
     }
 
+    /// Execute several non-query statements, in order, in one transaction:
+    /// either all of them take effect or none do.
+    pub fn exec_transaction(statements: &[&str], connection_name: &str) -> Result<(), PersistError> {
+        for sql in statements {
+            Logger::debug(format!(
+                "Executing sql {} in a transaction on connection '{}'.",
+                sql, connection_name
+            ));
+        }
+        let result = DbConnection::open(connection_name).and_then(|mut c| c.execute_all(statements));
+        if let Err(e) = &result {
+            Logger::error(format!(
+                "{}: {} in a transaction on connection '{}'",
+                e,
+                statements.join(" "),
+                connection_name
+            ));
+        }
+        result
+    }
+
     pub fn exec_cmd_template(
         params: &BaseObject,
         sql_template: &str,

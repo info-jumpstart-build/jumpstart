@@ -210,7 +210,7 @@ namespace @Model.Name
             {
                 e = e.InnerException;
             }
-            string message = e.Message;
+            string message = (RefusedException.Find(e) ?? e).Message;
             if (message.Contains("is not authorized")) message = "unauthorized: " + message;
             return message;
         }

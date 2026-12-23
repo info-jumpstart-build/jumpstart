@@ -29,7 +29,7 @@
     // Same FK -> RWK column synthesis the C# {DomainObj}View class performs:
     // for every FK attribute, pull in the referenced table's RWK columns as
     // "{alias}_{rwkColumn}" fields (e.g. org_id -> org_name).
-    var fkViewColumns = new List<(string Key, string Label, string TsType)>();
+    var fkViewColumns = new List<(string Key, string Label, string TsType, string Filter)>();
     if (!Model.IsView)
     {
         var usedAliases = new HashSet<string>();
@@ -55,7 +55,7 @@
                 if (rwkAttr.RWK != "1") { continue; }
                 var key = alias + "_" + rwkAttr.Name;
                 var colLabel = fk.Label + (rwkAttr.Name.ToLower().StartsWith("name") ? "" : " " + rwkAttr.Label);
-                fkViewColumns.Add((key, colLabel, TypeMapping.ToTsType(rwkAttr.DotNetType)));
+                fkViewColumns.Add((key, colLabel, TypeMapping.ToTsType(rwkAttr.DotNetType), TypeMapping.ToFilterKind(rwkAttr.Name, rwkAttr.DotNetType, true)));
             }
         }
     }
@@ -64,15 +64,15 @@
     // "_id" and are replaced by their resolved "*_name" counterpart above),
     // plus the synthesized FK-view columns -- same filter DataTable.razor's
     // ReflectionHelper.GetDisplayProperties applies.
-    var displayColumns = new List<(string Key, string Label)>();
+    var displayColumns = new List<(string Key, string Label, string Filter)>();
     foreach (var attr in Model.Attributes)
     {
         if (attr.Name.EndsWith("_id")) { continue; }
-        displayColumns.Add((attr.Name, attr.Label));
+        displayColumns.Add((attr.Name, attr.Label, TypeMapping.ToFilterKind(attr.Name, attr.DotNetType)));
     }
     foreach (var col in fkViewColumns)
     {
-        displayColumns.Add((col.Key, col.Label));
+        displayColumns.Add((col.Key, col.Label, col.Filter));
     }
 }
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -100,7 +100,7 @@ const DOMAIN_OBJECT_NAME = "@(domainObj)";
 const columns: DataTableColumn[] = [
 @foreach (var col in displayColumns)
 {
-<text>  { key: "@(col.Key)", label: "@(col.Label)" },
+<text>  { key: "@(col.Key)", label: "@(col.Label)", filter: "@(col.Filter)" },
 </text>
 }
 ];
@@ -233,7 +233,7 @@ export default function List@(domainObj)() {
       <h1>@(Model.Label)</h1>
       <p>This page demonstrates fetching @(Model.Label) data from the server.</p>
 
-      <DataTable data={list} columns={columns} showActions showAddButton onEdit={onEdit} onAdd={onAdd} />
+      <DataTable data={list} columns={columns} filterKey={DOMAIN_OBJECT_NAME} showActions showAddButton onEdit={onEdit} onAdd={onAdd} />
     </>
   );
 }

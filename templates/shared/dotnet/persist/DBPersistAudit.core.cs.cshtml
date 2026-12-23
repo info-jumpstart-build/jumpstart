@@ -34,7 +34,6 @@ namespace @Model.Name
                                    $"SET {provider.FormatColumnName("is_active")} = 0 " +
                                    $"WHERE {provider.FormatColumnName("id")} = {existingId} " +
                                    $"AND {provider.FormatColumnName("is_active")} = 1";
-            DBPersist.execCmd(deactivateSql, connectionName);
 
             // Deliberately does NOT force is_active=1 here (unlike insert,
             // above) -- the new version row must carry whatever is_active
@@ -49,7 +48,14 @@ namespace @Model.Name
             baseObject["last_updated_by"] = Environment.UserName;
 
             var (sql, parameters) = DBPersist.insertSql(baseObject, baseObject.tableName, connectionName);
-            DBPersist.execCmd(sql, parameters, connectionName);
+
+            // One transaction: if the new version cannot be inserted, the old one must
+            // stay active, or the record would vanish from every is_active = 1 read.
+            DBPersist.execTransaction(new (string, Dictionary<string, object>)[]
+            {
+                (deactivateSql, null),
+                (sql, parameters),
+            }, connectionName);
         }
 
         public virtual void update(BaseObject baseObject, BaseObject filter, string connectionName = "default")
@@ -108,7 +114,7 @@ namespace @Model.Name
                 if (baseObject.getRwk().Count <= 0) throw new Exception(baseObject.GetType().Name + ".rwk list is empty. DBPersist.put(BaseObject) requires at least one attribute in the rwk list.");
 
                 DBPersist.exprSql(baseObject, baseObject.getRwk(), " and ", expression, connectionName);
-                if (expression.Length == 0) throw new Exception(baseObject.GetType().Name + ": " + string.Join(", ", baseObject.getRwk()) + " is required.");
+                if (expression.Length == 0) throw new RefusedException(baseObject.GetType().Name + ": " + string.Join(", ", baseObject.getRwk()) + " is required.");
 
                 BaseObject filter = new BaseObject();
                 filter["schemaName"] = baseObject.schemaName;
