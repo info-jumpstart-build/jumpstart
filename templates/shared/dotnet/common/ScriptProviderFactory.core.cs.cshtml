@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 
 namespace @Model.Name
 {
@@ -7,29 +8,52 @@ namespace @Model.Name
     /// </summary>
     public static class ScriptProviderFactory
     {
+        // Providers that live above the common layer (and so can't be
+        // constructed here without a circular project reference) register
+        // themselves at process startup. Today that's just script type 4
+        // (Agent), whose AgentProvider lives in gen/shared/agent and needs the
+        // logic layer -- scriptagent's Program.cs registers it.
+        private static readonly ConcurrentDictionary<long, Func<IScriptProvider>> _registered = new();
+
+        /// <summary>
+        /// Registers a provider constructor for a script_type_id, overriding the
+        /// built-in mapping for that id.
+        /// </summary>
+        public static void Register(long scriptTypeId, Func<IScriptProvider> factory)
+        {
+            _registered[scriptTypeId] = factory;
+        }
+
         /// <summary>
         /// Creates the appropriate script provider based on script_type_id
         /// </summary>
-        /// <param name="scriptTypeId">The script type ID (1 = CSharp, 2 = PowerShell)</param>
+        /// <param name="scriptTypeId">The script type ID (1 = CSharp, 2 = PowerShell, 3 = Python, 4 = Agent)</param>
         /// <returns>An instance of IScriptProvider</returns>
         /// <exception cref="NotSupportedException">Thrown when scriptTypeId is not supported</exception>
         public static IScriptProvider CreateProvider(long scriptTypeId)
         {
+            if (_registered.TryGetValue(scriptTypeId, out var factory))
+            {
+                return factory();
+            }
+
             switch (scriptTypeId)
             {
                 case 1: // CSharp
                     return new CSharpCompiler();
-                
+
                 case 2: // PowerShell
                     return new PowerShellProvider();
-                
+
                 case 3: // Python
                     return new PythonProvider();
-                
+
+                case 4: // Agent
+                    throw new NotSupportedException("Script type 4 (Agent) needs AgentProvider, which this process never registered -- Agent scripts run only on scriptagent (see ScriptProviderFactory.Register).");
+
                 default:
-                    throw new NotSupportedException($"Script type ID {scriptTypeId} is not supported. Supported types: 1 (CSharp), 2 (PowerShell), 3 (Python)");
+                    throw new NotSupportedException($"Script type ID {scriptTypeId} is not supported. Supported types: 1 (CSharp), 2 (PowerShell), 3 (Python), 4 (Agent)");
             }
         }
     }
 }
-

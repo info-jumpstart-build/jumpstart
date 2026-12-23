@@ -37,15 +37,15 @@ namespace @(Model.Namespace).core
 
     public partial class SchedulerLogic : BaseLogic, ISchedulerLogic
     {
-        private static ServerNode _thisServerNode;
+        private static ServerNode? _thisServerNode;
         private static readonly ConcurrentQueue<long> _workflowQueue = new ConcurrentQueue<long>();
         private static readonly ManualResetEventSlim _queueEvent = new ManualResetEventSlim(false);
-        private static Thread _dispatcherThread;
+        private static Thread? _dispatcherThread;
         private static bool _dispatcherRunning = false;
         private static readonly object _dispatcherLock = new object();
 
 
-        public static new ISchedulerLogic Create()
+        public static ISchedulerLogic Create()
         {
             var schedulerLogic = new SchedulerLogic();
 
@@ -58,7 +58,7 @@ namespace @(Model.Namespace).core
         }
 
 
-        public static ServerNode ThisServerNode
+        public static ServerNode? ThisServerNode
         {
             get { return _thisServerNode; }
             set { _thisServerNode = value; }
@@ -330,6 +330,29 @@ namespace @(Model.Namespace).core
         }
 
         /// <summary>
+        /// Picks the ScriptAgent a Process workflow runs on.
+        /// <c>preferredId == 0</c> means the workflow isn't pinned: any online
+        /// agent will do. A pinned workflow is different -- that agent's identity
+        /// may be load-bearing (a least-privilege scriptagent instance an
+        /// autonomous Agent workflow was deliberately routed to), so if it isn't
+        /// an online ScriptAgent this returns null rather than silently running
+        /// the workflow on a different agent under a different identity.
+        /// </summary>
+        private static ServerNode? ResolveAgent(long preferredId)
+        {
+            string sql = "SELECT * FROM core.server_node " +
+                         $"WHERE server_node_type_id = {(long)ServerNode.ServerNodeType.Agent} " +
+                         $"AND server_node_status_id IN ({(long)ServerNode.ServerNodeStatus.Online}, {(long)ServerNode.ServerNodeStatus.Busy}) " +
+                         "AND is_active = 1 ORDER BY id DESC";
+            List<ServerNode> agents = DBPersist.select<ServerNode>(sql);
+            if (preferredId == 0)
+            {
+                return agents.FirstOrDefault();
+            }
+            return agents.FirstOrDefault(a => a.id == preferredId);
+        }
+
+        /// <summary>
         /// Executes a child workflow node
         /// If it's a Process type, dispatches to the agent specified in server_node_id
         /// If it's a Folder type, dispatches back to the scheduler (recursive execution)
@@ -351,12 +374,13 @@ namespace @(Model.Namespace).core
                     // Process type: dispatch to agent
                     Console.WriteLine($"SchedulerLogic: Dispatching process workflow {childWorkflow.id} to agent");
                     
-                    // Load server node agent
-                    IServerNodeLogic serverNodeLogic = ServerNodeLogic.Create();
-                    ServerNode serverNode = serverNodeLogic.get(childWorkflow.server_node_id);
-                    if (serverNode == null || serverNode.id == 0)
+                    // Resolve the agent to dispatch to (see ResolveAgent)
+                    ServerNode? serverNode = ResolveAgent(childWorkflow.server_node_id);
+                    if (serverNode == null)
                     {
-                        throw new Exception($"Server node {childWorkflow.server_node_id} not found for workflow {childWorkflow.id}");
+                        throw new Exception(childWorkflow.server_node_id == 0
+                            ? $"No online ScriptAgent available for workflow {childWorkflow.id}"
+                            : $"Pinned ScriptAgent {childWorkflow.server_node_id} for workflow {childWorkflow.id} is not an online ScriptAgent");
                     }
 
                     Logger.Info($"SchedulerLogic: Dispatching process workflow {childWorkflow.id} to agent {serverNode.id}");

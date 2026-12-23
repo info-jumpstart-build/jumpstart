@@ -225,7 +225,7 @@ There are ten template registries. Server, web, test, and tools registries come 
 | Registry | Target | Contents |
 |----------|--------|----------|
 | `database-pgsql.csv` / `database-mssql.csv` | PostgreSQL / SQL Server | DDL (schema, table, sequence, rwkindex, views), seed data, nav menus, named queries, build/load scripts |
-| `server-dotnet.csv` | .NET 9 | common, domain, persist, logic, API, scheduler, script agent |
+| `server-dotnet.csv` | .NET | common, domain, persist, logic, API, scheduler, script agent |
 | `server-rust.csv` | Rust | the same layers as Cargo crates, plus the `script` crate (Rhai) |
 | `web-blazor.csv` | Blazor WASM | pages, components, layout, auth, assets |
 | `web-nodejs.csv` | React + Vite | pages, components, layout, auth, API client, assets |

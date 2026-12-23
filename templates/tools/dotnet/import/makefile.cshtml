@@ -1,11 +1,18 @@
-TARGETDIR=../../../bin/import/net9.0
+BINDIR=../../../bin
+TARGETDIR=$(BINDIR)/tools/import
 
 default: build
 
+# Binaries go to bin/tools/import; the launchers bin/import (sh) and bin/import.cmd run
+# them, so "./import ..." / ".\import ..." works from bin/ on any platform.
 build:
 	@@dotnet build
 	@@mkdir -p $(TARGETDIR)
 	@@cp -f ../../../usr/tools/import/appsettings.json $(TARGETDIR)
+	@@if [ -d $(BINDIR)/import ]; then rm -rf $(BINDIR)/import; fi
+	@@cp -f import.sh $(BINDIR)/import
+	@@chmod +x $(BINDIR)/import
+	@@cp -f import.cmd $(BINDIR)/import.cmd
 
 clean:
 	@@rm -rf ./bin

@@ -153,4 +153,23 @@ namespace @(Model.Name)
             }
         }
     }
+    /// <summary>
+    /// Writes DBNull (a NULL column read from the database) as JSON null.
+    /// Without it System.Text.Json writes DBNull as an empty object, {}, which
+    /// web clients then display as "[object Object]". Registered on the API's
+    /// controller JSON options (see api Program.cs).
+    /// </summary>
+    public class DBNullJsonConverter : System.Text.Json.Serialization.JsonConverter<DBNull>
+    {
+        public override DBNull Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            reader.Skip();
+            return DBNull.Value;
+        }
+
+        public override void Write(Utf8JsonWriter writer, DBNull value, JsonSerializerOptions options)
+        {
+            writer.WriteNullValue();
+        }
+    }
 }

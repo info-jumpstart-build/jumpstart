@@ -1,0 +1,11 @@
+#!/bin/bash
+# Start the MCP server's http transport (http://localhost:<port>/mcp). An MCP
+# client that launches the server itself (stdio) runs  dotnet bin/mcp/mcp.dll
+DIR="$(cd "$(dirname "$0")" && pwd)"
+if [[ "$OSTYPE" == "darwin"* ]]; then
+    osascript -e "tell app \"Terminal\" to do script \"cd '$DIR/mcp' && dotnet mcp.dll --transport http\""
+else
+    gnome-terminal -- bash -c "cd '$DIR/mcp' && dotnet mcp.dll --transport http; exec bash" 2>/dev/null \
+        || xterm -e "bash -c \"cd '$DIR/mcp' && dotnet mcp.dll --transport http; exec bash\"" 2>/dev/null \
+        || nohup bash -c "cd '$DIR/mcp' && dotnet mcp.dll --transport http" > "$DIR/mcp.log" 2>&1 &
+fi

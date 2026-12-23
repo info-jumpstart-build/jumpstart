@@ -4,6 +4,8 @@ using System.Formats.Tar;
 using System.IO;
 using System.Threading.Tasks;
 
+#nullable enable annotations
+
 
 namespace @Model.Name
 {
@@ -15,7 +17,21 @@ namespace @Model.Name
         public int? retCode { get; set;} = 0; // 0 = success, >= 1 = error
 
         public Dictionary<string, object> Args {get; private set;} 
-       
+
+        // ---- ScriptType.Agent only (see gen/shared/agent/AgentProvider) ----
+        /// <summary>Caps on the tool-calling loop; null uses AgentProvider's defaults.</summary>
+        public int? MaxToolRounds { get; set; } = null;
+        public int? MaxWallClockSecs { get; set; } = null;
+        /// <summary>
+        /// Set by AgentProvider when the model calls request_human_approval instead
+        /// of finishing -- ScriptAgentLogic reads it to mark the workflow Suspended.
+        /// </summary>
+        public string? EscalationReason { get; set; } = null;
+        /// <summary>
+        /// Every tool call/result made during an agent run, in order -- persisted by
+        /// ScriptAgentLogic as core.agent_tool_call rows whatever the outcome.
+        /// </summary>
+        public List<AgentToolCallRecord> Transcript { get; } = new List<AgentToolCallRecord>();
 
         public ScriptContext()
         {
@@ -30,6 +46,17 @@ namespace @Model.Name
         {
             Args = new Dictionary<string, object>();
         }
+    }
+
+    /// <summary>One tool call/result pair for an agent run's durable transcript.</summary>
+    public class AgentToolCallRecord
+    {
+        public int Seq { get; set; }
+        public string ToolName { get; set; } = "";
+        public string ArgsJson { get; set; } = "{}";
+        public string? ResultJson { get; set; }
+        public bool IsError { get; set; }
+        public DateTime CalledAt { get; set; } = DateTime.UtcNow;
     }
 
 	public class ScriptHost 

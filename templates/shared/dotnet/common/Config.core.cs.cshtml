@@ -41,6 +41,47 @@ namespace @Model.Name
     {
         [JsonPropertyName("port")]
         public string Port { get; set; }
+
+        // Interface address to listen on (e.g. "127.0.0.1" or "0.0.0.0").
+        // Empty means the service picks its own default -- see Config.GetServerHost.
+        [JsonPropertyName("host")]
+        public string Host { get; set; }
+
+        // Identity a service acts as when no caller identity travels with the
+        // request -- used by the mcp server's stdio transport (and its http
+        // transport when inbound auth is off). See Config.GetServerPrincipal.
+        [JsonPropertyName("principal")]
+        public string Principal { get; set; }
+    }
+
+    /// <summary>
+    /// This application's LLM settings, read from the "llm" section of
+    /// ~/.namespace.json -- used by the api server's chat route
+    /// (POST /api/chat/message) and by scriptagent's Agent script type.
+    /// Provider-agnostic: "provider" picks the wire protocol, so swapping
+    /// Anthropic for a local Ollama / llama.cpp / LM Studio / vLLM instance
+    /// (or anything else speaking OpenAI chat-completions) is a config change.
+    /// </summary>
+    public class LlmConfig
+    {
+        /// <summary>"anthropic" or "openai-compatible".</summary>
+        [JsonPropertyName("provider")]
+        public string Provider { get; set; } = "";
+
+        /// <summary>e.g. "https://api.anthropic.com" or "http://localhost:11434/v1".</summary>
+        [JsonPropertyName("base_url")]
+        public string BaseUrl { get; set; } = "";
+
+        /// <summary>Optional -- most local servers need none.</summary>
+        [JsonPropertyName("api_key")]
+        public string ApiKey { get; set; } = "";
+
+        [JsonPropertyName("model")]
+        public string Model { get; set; } = "";
+
+        /// <summary>Appended to the built-in preamble as the system prompt. Optional.</summary>
+        [JsonPropertyName("system_prompt")]
+        public string SystemPrompt { get; set; } = "";
     }
 
     public class NamespaceConfig
@@ -59,6 +100,11 @@ namespace @Model.Name
         // default port range", as before. See Config.GetServerPort.
         [JsonPropertyName("servers")]
         public Dictionary<string, ServerConfig> Servers { get; set; }
+
+        // LLM chat/agent settings -- see LlmConfig / Config.GetLlmSettings.
+        // Absent means chat and Agent scripts are unconfigured.
+        [JsonPropertyName("llm")]
+        public LlmConfig Llm { get; set; }
     }
 
     public class Config
@@ -152,6 +198,54 @@ namespace @Model.Name
             }
             return null;
         }
+        /// <summary>
+        /// Listen address configured for a service (servers.&lt;service&gt;.host).
+        /// Null when absent or empty, in which case the service picks its own default.
+        /// </summary>
+        static public string GetServerHost(string serviceName)
+        {
+            var config = LoadNamespaceConfig();
+            if (config?.Servers != null
+                && config.Servers.TryGetValue(serviceName, out var server)
+                && !string.IsNullOrWhiteSpace(server?.Host))
+            {
+                return server.Host.Trim();
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Fixed identity configured for a service (servers.&lt;service&gt;.principal),
+        /// e.g. the principal the mcp server's stdio transport runs as. Null when
+        /// absent or empty.
+        /// </summary>
+        static public string GetServerPrincipal(string serviceName)
+        {
+            var config = LoadNamespaceConfig();
+            if (config?.Servers != null
+                && config.Servers.TryGetValue(serviceName, out var server)
+                && !string.IsNullOrWhiteSpace(server?.Principal))
+            {
+                return server.Principal.Trim();
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// This application's LLM settings (the "llm" section of ~/.namespace.json).
+        /// Null when the section is absent or provider/base_url is empty -- callers
+        /// should treat chat as unconfigured rather than guessing a provider.
+        /// </summary>
+        static public LlmConfig GetLlmSettings()
+        {
+            var llm = LoadNamespaceConfig()?.Llm;
+            if (llm == null || string.IsNullOrWhiteSpace(llm.Provider) || string.IsNullOrWhiteSpace(llm.BaseUrl))
+            {
+                return null;
+            }
+            return llm;
+        }
+
         static public NamespaceConfig LoadNamespaceConfig()
         {
             if (_namespaceConfig == null)
@@ -241,10 +335,16 @@ namespace @Model.Name
             // Get values directly from dataSource
             string dbType = dataSource.DbType?.ToLower().Trim() ?? "postgresql";
             string server = dataSource.Hostname ?? "localhost";
-            string port = dataSource.Port ?? "5432";
             string database = dataSource.Database ?? "";
             string username = dataSource.Username ?? "";
             string password = dataSource.Password ?? "";
+
+            if (dbType == "sqlserver" || dbType == "mssql")
+            {
+                return getSqlServerConnection(server, dataSource.Port, database, username, password);
+            }
+
+            string port = dataSource.Port ?? "5432";
 
             // Create the connection string based on database type and whether username/password are provided
             string dbcon;
@@ -273,21 +373,39 @@ namespace @Model.Name
             return dbcon;
         }
 
+        /// <summary>
+        /// SQL Server connection string. Credentials are included only when a
+        /// username is configured; with no username, SqlServerProvider connects
+        /// with trusted (integrated) authentication. The port is optional --
+        /// omit it to use the default 1433 or a named instance
+        /// ("hostname": "myhost\\SQLEXPRESS"). Built with DbConnectionStringBuilder
+        /// so values containing ';', '=' or quotes are escaped correctly; it is
+        /// plain BCL so this file still compiles where SqlClient is absent.
+        /// </summary>
+        static private string getSqlServerConnection(string server, string port, string database, string username, string password)
+        {
+            var builder = new DbConnectionStringBuilder();
+            builder["Data Source"] = string.IsNullOrWhiteSpace(port) ? server : $"{server},{port.Trim()}";
+            builder["Initial Catalog"] = database;
+
+            if (!string.IsNullOrWhiteSpace(username))
+            {
+                builder["User ID"] = username;
+                builder["Password"] = password;
+            }
+            else
+            {
+                builder["Integrated Security"] = "true";
+            }
+
+            builder["TrustServerCertificate"] = "true";
+            return builder.ConnectionString;
+        }
+
         static private string getConnectionStringTemplate(string dbType, bool includeCredentials)
         {
             switch (dbType)
             {
-                case "sqlserver":
-                case "mssql":
-                    if (includeCredentials)
-                    {
-                        return "Server=^server,^port;Database=^database;User Id=^username;Password=^password;TrustServerCertificate=true;";
-                    }
-                    else
-                    {
-                        return "Server=^server,^port;Database=^database;Trusted_Connection=true;TrustServerCertificate=true;";
-                    }
-
                 case "postgresql":
                 case "pgsql":
                 default:

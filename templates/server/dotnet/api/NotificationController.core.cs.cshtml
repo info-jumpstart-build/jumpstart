@@ -144,9 +144,9 @@ namespace @(Model.Namespace).Controllers
     /// </summary>
     public class NotificationRequest
     {
-        public string DomainObjectName { get; set; }
+        public string DomainObjectName { get; set; } = "";
         public long InstanceId { get; set; }
-        public string JsonData { get; set; }
+        public string JsonData { get; set; } = "";
     }
 
     /// <summary>
@@ -154,6 +154,6 @@ namespace @(Model.Namespace).Controllers
     /// </summary>
     public class StreamTicketResponse
     {
-        public string Ticket { get; set; }
+        public string Ticket { get; set; } = "";
     }
 }

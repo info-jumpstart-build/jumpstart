@@ -67,7 +67,14 @@ namespace @(Model.Namespace).core
             LEFT OUTER JOIN   core.cron_dom    cd   ON cd.id   = s.cron_dom_id    
             LEFT OUTER JOIN   core.cron_month  cmo  ON cmo.id  = s.cron_month_id  
             LEFT OUTER JOIN   core.cron_dow    cdow ON cdow.id = s.cron_dow_id    
-            WHERE  w.is_active = 1                                      ";
+            WHERE  w.is_active = 1
+              -- A schedule with none of its cron component FKs set (e.g. a
+              -- 'Manual' schedule meant for on-demand runs only) has nothing to
+              -- build a cron expression from: every COALESCE above would fall
+              -- back to its wildcard and fire the workflow on every tick.
+              AND NOT (s.cron_minute_id IS NULL AND s.cron_hour_id IS NULL AND
+                       s.cron_dom_id IS NULL AND s.cron_month_id IS NULL AND
+                       s.cron_dow_id IS NULL)                            ";
 
         // =====================================================================
         // Public API
@@ -206,11 +213,14 @@ namespace @(Model.Namespace).core
         /// are always returned unchanged.
         /// "Every"   converts a plain numeric value N to */N.
         /// "Exactly" (or any other value) returns the value as-is.
+        /// A value of 0 is always literal: "every 0" is not a step (*/0 is invalid,
+        /// and Quartz ended up firing every minute), so e.g. "Every night at
+        /// midnight" -- Every with minute=0, hour=0 -- means 0 0 * * ?.
         /// </summary>
         private static string ApplyEvery(string value, string cronEvery)
         {
             if (string.IsNullOrEmpty(value) ||
-                value == "*" || value == "?" ||
+                value == "*" || value == "?" || value == "0" ||
                 value.Contains('/') || value.Contains('-') || value.Contains(','))
                 return value;
 

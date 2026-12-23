@@ -8,7 +8,7 @@ nav_order: 2
 
 ## Prerequisites
 
-- **.NET 9 SDK** -- [Download](https://dotnet.microsoft.com/download) (required for the generator; also for the .NET backend and Blazor frontend)
+- **.NET SDK** -- [Download](https://dotnet.microsoft.com/download) (required for the generator; also for the .NET backend and Blazor frontend)
 - **Rust toolchain** (stable) -- [rustup.rs](https://rustup.rs) (for the Rust backend)
 - **Node.js 20+** -- [nodejs.org](https://nodejs.org) (for the React frontend)
 - **PostgreSQL 15+** or **SQL Server 2019+**

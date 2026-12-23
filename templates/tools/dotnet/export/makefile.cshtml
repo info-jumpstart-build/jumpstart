@@ -1,11 +1,18 @@
-TARGETDIR=../../../bin/export/net9.0
+BINDIR=../../../bin
+TARGETDIR=$(BINDIR)/tools/export
 
 default: build
 
+# Binaries go to bin/tools/export; the launchers bin/export (sh) and bin/export.cmd run
+# them, so "./export ..." / ".\export ..." works from bin/ on any platform.
 build:
 	@@dotnet build
 	@@mkdir -p $(TARGETDIR)
 	@@cp -f ../../../usr/tools/export/appsettings.json $(TARGETDIR)
+	@@if [ -d $(BINDIR)/export ]; then rm -rf $(BINDIR)/export; fi
+	@@cp -f export.sh $(BINDIR)/export
+	@@chmod +x $(BINDIR)/export
+	@@cp -f export.cmd $(BINDIR)/export.cmd
 
 clean:
 	@@rm -rf ./bin

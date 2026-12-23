@@ -1,2 +1,4 @@
-@@echo off
-start "web" cmd /k "cd /d "%~dp0\web" && npm run dev"
+&at;echo off
+rem Start web in its own console window (a tab under Windows Terminal) and
+rem record its process ID in web.pid, so stop.cmd can stop it -- see proc.ps1.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0proc.ps1" -Action start -Name web -WorkDir "%~dp0web" -Command "npm run dev"

@@ -43,6 +43,10 @@ if (boundPort == 0)
 }
 
 var builder = WebApplication.CreateBuilder(args);
+// Runs as a Windows service when the Service Control Manager starts it (see
+// bin\service.cmd); when started from a console -- scheduler.cmd, start.cmd, or
+// dotnet scheduler.dll -- this does nothing and it runs as a console app as before.
+builder.Host.UseWindowsService(options => options.ServiceName = "@(Model.Name)-scheduler");
 // Configure Kestrel to listen on the resolved network interface
 builder.WebHost.UseUrls($"http://{boundIP}:{boundPort}");
 Console.WriteLine($"Scheduler will bind to IP: {boundIP}, Port: {boundPort}");
@@ -79,13 +83,31 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-// ── Auth0 JWT Bearer validation (inbound requests from API server) ───────────
-builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.Authority = $"https://{builder.Configuration["Auth0:Domain"]}/";
-        options.Audience  =  builder.Configuration["Auth0:Audience"];
-    });
+// ── Inbound authentication (requests from the API server) ─────────────
+// Required only when this app was generated with authentication AND Auth0 is
+// configured (Auth0:Domain and Auth0:Audience in appsettings.json). Otherwise
+// -- a --noauth app, or Auth0 not set up yet -- the controllers are mapped
+// AllowAnonymous below, so callers on a trusted network don't get a 401.
+@if (!Model.NoAuth)
+{
+<text>bool inboundAuth = !string.IsNullOrWhiteSpace(builder.Configuration["Auth0:Domain"])
+                && !string.IsNullOrWhiteSpace(builder.Configuration["Auth0:Audience"]);
+if (inboundAuth)
+{
+    builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme)
+        .AddJwtBearer(options =>
+        {
+            options.Authority = $"https://{builder.Configuration["Auth0:Domain"]}/";
+            options.Audience  =  builder.Configuration["Auth0:Audience"];
+        });
+}
+</text>
+}
+else
+{
+<text>bool inboundAuth = false; // generated with --noauth
+</text>
+}
 builder.Services.AddAuthorization();
 
 builder.Services.AddCors(options =>
@@ -101,7 +123,7 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
-app.UseAuthentication();
+if (inboundAuth) app.UseAuthentication();
 app.UseAuthorization();
 
 // Register notification callback
@@ -149,7 +171,12 @@ app.UseCors("Access-Control-Allow-Origin");
 
 //app.UseAuthorization();
 
-app.MapControllers();
+var controllers = app.MapControllers();
+if (!inboundAuth)
+{
+    controllers.AllowAnonymous();
+    Console.WriteLine("WARNING: inbound authentication is off (--noauth, or no Auth0 Domain/Audience configured) -- any caller that can reach this port can use its API. Fine for same-host/trusted-network development; configure Auth0 before exposing it more broadly.");
+}
 
 // Graceful shutdown - complete pending jobs
 app.Lifetime.ApplicationStopping.Register(() =>
@@ -176,7 +203,7 @@ app.Lifetime.ApplicationStopping.Register(() =>
     {
         Console.WriteLine("Warning: Health monitor thread did not complete within timeout");
     }
-    ServerNode serverNode = @(Model.Namespace).core.SchedulerLogic.ThisServerNode;
+    ServerNode? serverNode = @(Model.Namespace).core.SchedulerLogic.ThisServerNode;
     if (serverNode != null && serverNode.id > 0)
     {
         @(Model.Namespace).core.SchedulerLogic.Create().unregister(serverNode.id);

@@ -1,7 +1,7 @@
 # Jumpstart
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![.NET](https://img.shields.io/badge/.NET-9.0-blue.svg)](https://dotnet.microsoft.com/)
+[![.NET](https://img.shields.io/badge/.NET-blue.svg)](https://dotnet.microsoft.com/)
 [![Rust](https://img.shields.io/badge/Rust-stable-orange.svg)](https://www.rust-lang.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15+-blue.svg)](https://www.postgresql.org/)
 [![SQL Server](https://img.shields.io/badge/SQL%20Server-2022-blue.svg)](https://www.microsoft.com/en-us/sql-server/sql-server-2022)
@@ -15,7 +15,7 @@ You describe your application as tabular metadata (one CSV row per column). Jump
 | Layer | Targets |
 |-------|---------|
 | **Database** | PostgreSQL, SQL Server — DDL, sequences, views, seed data |
-| **Backend** | **.NET 9** (ASP.NET Core) or **Rust** (rouille) — API, logic, persistence, scheduler, script agent |
+| **Backend** | **.NET** (ASP.NET Core) or **Rust** (rouille) — API, logic, persistence, scheduler, script agent |
 | **Frontend** | **Blazor WebAssembly** or **React + TypeScript (Vite)** |
 | **Testing** | Generated integration test harnesses per layer |
 | **Tools** | CSV import/export utilities |
@@ -35,7 +35,7 @@ The two backends and two frontends are peers: they implement the same REST contr
 
 ## Prerequisites
 
-- **.NET 9 SDK** — required to build and run the generator (and the .NET backend)
+- **.NET SDK** — required to build and run the generator (and the .NET backend)
 - **Rust toolchain** (stable) — for the Rust backend
 - **Node.js 20+** — for the React frontend
 - **PostgreSQL 15+** or **SQL Server 2019+**

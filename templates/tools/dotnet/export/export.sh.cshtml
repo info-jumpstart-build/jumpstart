@@ -1,0 +1,5 @@
+#!/bin/sh
+# Runs the export tool (built into bin/tools/export) with the caller's arguments
+# and working directory, e.g.:  ./export --table customer ...
+DIR="$(cd "$(dirname "$0")" && pwd)"
+exec dotnet "$DIR/tools/export/export.dll" "$&at;"

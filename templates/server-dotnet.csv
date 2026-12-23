@@ -51,6 +51,11 @@ dotnet server templates-logic,model,shared/dotnet/logic/WorkflowLogic.core.cs.cs
 dotnet server templates-logic,model,shared/dotnet/logic/NotificationRegistrar.core.cs.cshtml,./gen/shared/logic,TRUE
 dotnet server templates-logic,object,shared/dotnet/logic/templateLogic.user.cs.cshtml,./usr/shared/logic,FALSE
 dotnet server templates-logic,model,shared/dotnet/logic/logic.csproj.cshtml,./gen/shared/logic,TRUE
+dotnet server templates-agent,model,shared/dotnet/agent/agent.csproj.cshtml,./gen/shared/agent,TRUE
+dotnet server templates-agent,model,shared/dotnet/agent/LlmProvider.generated.cs.cshtml,./gen/shared/agent,TRUE
+dotnet server templates-agent,model,shared/dotnet/agent/AgentToolkit.generated.cs.cshtml,./gen/shared/agent,TRUE
+dotnet server templates-agent,model,shared/dotnet/agent/AgentProvider.core.cs.cshtml,./gen/shared/agent,TRUE
+dotnet server templates-agent,model,shared/dotnet/agent/AgentToolkit.user.cs.cshtml,./usr/shared/agent,FALSE
 dotnet server templates-api,object,server/dotnet/api/template.api.generated.cs.cshtml,./gen/server/api,TRUE
 dotnet server templates-api,model,server/dotnet/api/Program.cs.cshtml,./gen/server/api,TRUE
 dotnet server templates-api,model,server/dotnet/api/Auth0Config.cs.cshtml,./gen/server/api,TRUE
@@ -60,6 +65,7 @@ dotnet server templates-api,model,server/dotnet/api/EventAggregator.core.cs.csht
 dotnet server templates-api,model,server/dotnet/api/NotificationHub.core.cs.cshtml,./gen/server/api,TRUE
 dotnet server templates-api,model,server/dotnet/api/NotificationController.core.cs.cshtml,./gen/server/api,TRUE
 dotnet server templates-api,model,server/dotnet/api/AdminController.core.cs.cshtml,./gen/server/api,TRUE
+dotnet server templates-api,model,server/dotnet/api/ChatController.core.cs.cshtml,./gen/server/api,TRUE
 dotnet server templates-api,model,server/dotnet/api/appsettings.json.cshtml,./usr/server/api,FALSE
 dotnet server templates-api,model,server/dotnet/api/appsettings.Development.json.cshtml,./usr/server/api,FALSE
 dotnet server templates-api,model,server/dotnet/api/Properties/launchSettings.json.cshtml,./usr/server/api/Properties,FALSE
@@ -86,8 +92,17 @@ dotnet server templates-scriptagent,model,server/dotnet/scriptagent/makefile.csh
 dotnet server templates-scriptagent,model,server/dotnet/scriptagent/scriptagent.csproj.cshtml,./gen/server/scriptagent,TRUE
 dotnet server templates-scriptagent,model,server/dotnet/scriptagent/scriptagent.sh.cshtml,./gen/server/scriptagent,TRUE
 dotnet server templates-scriptagent,model,server/dotnet/scriptagent/scriptagent.cmd.cshtml,./gen/server/scriptagent,TRUE
+dotnet server templates-mcp,model,server/dotnet/mcp/Program.cs.cshtml,./gen/server/mcp,TRUE
+dotnet server templates-mcp,model,server/dotnet/mcp/mcp.csproj.cshtml,./gen/server/mcp,TRUE
+dotnet server templates-mcp,model,server/dotnet/mcp/makefile.cshtml,./gen/server/mcp,TRUE
+dotnet server templates-mcp,model,server/dotnet/mcp/mcp.cmd.cshtml,./gen/server/mcp,TRUE
+dotnet server templates-mcp,model,server/dotnet/mcp/mcp.sh.cshtml,./gen/server/mcp,TRUE
+dotnet server templates-mcp,model,server/dotnet/mcp/appsettings.json.cshtml,./usr/server/mcp,FALSE
 dotnet server templates-server solution,model,server/dotnet/server.sln.cshtml,./gen/server,TRUE
 dotnet server templates-bin,model,server/dotnet/bin/start.sh.cshtml,./bin,TRUE
 dotnet server templates-bin,model,server/dotnet/bin/start.cmd.cshtml,./bin,TRUE
 dotnet server templates-bin,model,server/dotnet/bin/stop.sh.cshtml,./bin,TRUE
 dotnet server templates-bin,model,server/dotnet/bin/stop.cmd.cshtml,./bin,TRUE
+dotnet server templates-bin,model,server/common/bin/proc.ps1.cshtml,./bin,TRUE
+dotnet server templates-bin,model,server/dotnet/bin/service.ps1.cshtml,./bin,TRUE
+dotnet server templates-bin,model,server/dotnet/bin/service.cmd.cshtml,./bin,TRUE

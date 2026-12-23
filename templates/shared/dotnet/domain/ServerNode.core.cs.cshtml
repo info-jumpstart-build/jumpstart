@@ -29,7 +29,14 @@ namespace @Model.Namespace
             /// API server node
             /// </summary>
             [Description("ApiServer")]
-            ApiServer = 3
+            ApiServer = 3,
+
+            /// <summary>
+            /// MCP server node (seeded for parity with the Rust stack; no .NET
+            /// process registers as this type today)
+            /// </summary>
+            [Description("McpServer")]
+            McpServer = 4
         }
 
         /// <summary>

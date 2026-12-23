@@ -11,7 +11,7 @@ namespace @Model.Name
             DbConnection connection;
             try
             {
-                connection = new SqlConnection(connectionString);
+                connection = new SqlConnection(ApplyAuthentication(connectionString));
                 connection.Open();
             } 
             catch (Exception ex)
@@ -20,6 +20,28 @@ namespace @Model.Name
                 throw;
             }
             return connection;
+        }
+
+        /// <summary>
+        /// Picks the authentication mode for a SQL Server connection string.
+        /// When no username (User ID) is supplied and no explicit
+        /// Authentication method is set, the connection uses trusted (Windows
+        /// integrated / Kerberos) authentication as the account the process
+        /// runs under. A supplied username means SQL Server authentication
+        /// with that username and password, unchanged.
+        /// </summary>
+        public static string ApplyAuthentication(string connectionString)
+        {
+            var builder = new SqlConnectionStringBuilder(connectionString);
+
+            if (string.IsNullOrWhiteSpace(builder.UserID)
+                && builder.Authentication == SqlAuthenticationMethod.NotSpecified)
+            {
+                builder.IntegratedSecurity = true;
+                builder.Remove("Password");
+            }
+
+            return builder.ConnectionString;
         }
 
         public DbCommand CreateCommand(string sql, DbConnection connection)

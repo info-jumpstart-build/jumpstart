@@ -58,6 +58,9 @@ namespace @Model.Name
                 // Get Windows identity information (if available)
                 try
                 {
+                    if (!OperatingSystem.IsWindows())
+                        throw new PlatformNotSupportedException();
+
                     WindowsIdentity identity = WindowsIdentity.GetCurrent();
                     if (identity != null)
                     {

@@ -1,12 +1,12 @@
 ---
 name: jumpstart
-description: Generate full-stack applications (PostgreSQL/SQL Server + .NET 9 API + Blazor WASM) from a CSV metadata specification using the Jumpstart code generator. Use when the user wants to scaffold a new data-driven app, add tables/entities to an existing Jumpstart model, or understand/extend a Jumpstart-generated project.
+description: Generate full-stack applications (PostgreSQL/SQL Server + .NET API + Blazor WASM) from a CSV metadata specification using the Jumpstart code generator. Use when the user wants to scaffold a new data-driven app, add tables/entities to an existing Jumpstart model, or understand/extend a Jumpstart-generated project.
 ---
 
 # Jumpstart Code Generator
 
 Jumpstart turns a CSV metadata file describing your data model into a complete
-application: PostgreSQL/SQL Server DDL, a .NET 9 REST API, business logic and
+application: PostgreSQL/SQL Server DDL, a .NET REST API, business logic and
 persistence layers, a Blazor WebAssembly frontend, and test suites.
 
 ## When to use this skill
@@ -90,7 +90,7 @@ confirm the output compiles before handing it back to the user.
 
 ## Notes
 
-- Requires the .NET 9 SDK to build the generator and the generated app.
+- Requires the .NET SDK to build the generator and the generated app.
 - PostgreSQL 15+ or SQL Server 2019+ is needed to actually run the generated
   app (DDL scripts are in `database/ddl`).
 - When adding to an existing model, append rows to `model.csv` rather than

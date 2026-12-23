@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <!-- Shared LLM-agent library: provider-agnostic chat client (LlmProvider),
+       the domain model as in-process tools (AgentToolkit), and the Agent
+       script provider. Linked into api (chat route) and scriptagent
+       (autonomous Agent scripts). -->
+  <ItemGroup>
+    <Compile Include="..\..\..\usr\shared\agent\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\common\common.csproj" />
+    <ProjectReference Include="..\domain\domain.csproj" />
+    <ProjectReference Include="..\persist\persist.csproj" />
+    <ProjectReference Include="..\logic\logic.csproj" />
+  </ItemGroup>
+</Project>

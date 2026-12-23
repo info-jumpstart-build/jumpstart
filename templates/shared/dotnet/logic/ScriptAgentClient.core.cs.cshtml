@@ -366,7 +366,7 @@ namespace @Model.Namespace
         {
             var response = await _httpClient.GetAsync("/api/scriptagent/executions");
             response.EnsureSuccessStatusCode();
-            return await response.Content.ReadFromJsonAsync<List<long>>();
+            return await response.Content.ReadFromJsonAsync<List<long>>() ?? new List<long>();
         }
 
         /// <summary>

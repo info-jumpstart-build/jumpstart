@@ -208,7 +208,9 @@ namespace jumpstart {
                 generatedCode = generatedCode.Replace("&trade;", "™");
                 generatedCode = generatedCode.Replace("&at;", "@");
                 generatedCode = generatedCode.Replace("&#x27;", "'");
-                
+
+                generatedCode = NormalizeScriptLineEndings(outputPath, generatedCode);
+
                 if (!Directory.Exists(td.outputFolder))
                 {
                     Directory.CreateDirectory(td.outputFolder);
@@ -221,6 +223,22 @@ namespace jumpstart {
 
                 FireFileWriteEvent(td.outputFolder, outputPath);
             }
+        }
+
+        /// <summary>
+        /// Shell scripts must have LF line endings (bash rejects "\r") and cmd
+        /// scripts should have CRLF, whatever the template's own line endings are
+        /// -- which depend on how git checked the templates out (core.autocrlf).
+        /// Other files are written as the template has them.
+        /// </summary>
+        protected static string NormalizeScriptLineEndings(string outputPath, string content)
+        {
+            string ext = Path.GetExtension(outputPath).ToLowerInvariant();
+            if (ext != ".sh" && ext != ".cmd" && ext != ".bat")
+                return content;
+
+            string lf = content.Replace("\r\n", "\n");
+            return ext == ".sh" ? lf : lf.Replace("\n", "\r\n");
         }
 
         protected void CopyFile(TemplateDef td)

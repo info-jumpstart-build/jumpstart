@@ -25,7 +25,11 @@ namespace @Model.Name
 
         public override void update(BaseObject baseObject, string connectionName = "default")
         {
-            baseObject["is_active"] = 1;
+            // Deliberately does NOT force is_active=1 here: the row keeps whatever
+            // is_active the caller set -- Logic.update() sets 1, Logic.delete() sets
+            // 0 (soft delete). Forcing 1 used to silently undo delete() for every
+            // non-audited object (workflow, exec_log, ...). Same fix as
+            // DBPersistAudit.update().
             baseObject["last_updated"] = DateTime.UtcNow;
             baseObject["last_updated_by"] = Environment.UserName;
             string sql = DBPersist.updateSql(baseObject, connectionName);

@@ -22,7 +22,12 @@ namespace @Model.Name
 
         protected BaseLogWriter()
         {
-             ProgramName = Process.GetCurrentProcess().ProcessName ?? "UnknownProgram";
+            // The entry assembly ("api", "scheduler", "import", ...) rather than the
+            // process name: these run as "dotnet api.dll", so the process name is
+            // "dotnet" for every one of them.
+            ProgramName = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name
+                ?? Process.GetCurrentProcess().ProcessName
+                ?? "UnknownProgram";
         }
 
         protected string FormatLogMessage(string level, string message, string filePath, int lineNumber, string memberName )
@@ -35,9 +40,23 @@ namespace @Model.Name
 
     public class LogFileWriter : BaseLogWriter, ILogWriter
     {
-        // Directory (relative to the process's working directory, i.e. the
-        // "bin" folder the binary is launched from) that log files land in.
-        private const string LogDir = "logs";
+        // Shared log folder for every program of the app: <app>/bin/logs, found by
+        // walking up from the executable's folder to the nearest folder named
+        // "bin" -- bin/api, bin/scheduler, bin/tools/import, ... all resolve to
+        // bin/logs, giving bin/logs/api.log, bin/logs/scheduler.log, etc.
+        // Falls back to a "logs" folder beside the executable.
+        private static readonly string LogDir = ResolveLogDir();
+
+        private static string ResolveLogDir()
+        {
+            string baseDir = AppContext.BaseDirectory;
+            for (DirectoryInfo dir = new DirectoryInfo(baseDir); dir != null; dir = dir.Parent)
+            {
+                if (string.Equals(dir.Name, "bin", StringComparison.OrdinalIgnoreCase))
+                    return Path.Combine(dir.FullName, "logs");
+            }
+            return Path.Combine(baseDir, "logs");
+        }
 
         private readonly string _baseFileName;
         private string _currentFileName;

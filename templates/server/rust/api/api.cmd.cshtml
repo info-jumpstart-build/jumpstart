@@ -1,2 +1,4 @@
-@@echo off
-start "api" cmd /k "cd /d "%~dp0" && api.exe"
+&at;echo off
+rem Start api in its own console window (a tab under Windows Terminal) and
+rem record its process ID in api.pid, so stop.cmd can stop it -- see proc.ps1.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0proc.ps1" -Action start -Name api -WorkDir "%~dp0." -Command ".\api.exe"

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Net.Http.Json;
@@ -89,6 +90,16 @@ namespace @Model.Namespace
         public static void Initialize(IConfiguration configuration)
         {
             var section = configuration.GetSection("M2MClients");
+            // Treat the section as configured only when at least one client has a
+            // real token endpoint -- the generated placeholder ("https:///oauth/token",
+            // empty Auth0 domain) would otherwise fail a token fetch on every call.
+            bool anyClientConfigured = section.GetChildren().Any(c =>
+                Uri.TryCreate(c["TokenEndpoint"], UriKind.Absolute, out var uri) && !string.IsNullOrEmpty(uri.Host));
+            if (section.Exists() && !anyClientConfigured)
+            {
+                Console.WriteLine("M2MTokenProvider: M2MClients has no client with a valid TokenEndpoint (Auth0 not configured yet) -- inter-service calls will be unauthenticated.");
+                return;
+            }
             if (section.Exists())
             {
                 _instance = new M2MTokenProvider(configuration);

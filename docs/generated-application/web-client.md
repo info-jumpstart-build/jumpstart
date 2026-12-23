@@ -11,7 +11,7 @@ Jumpstart generates a complete web frontend in either of two stacks — pick one
 
 | | `web-blazor` | `web-nodejs` |
 |---|-------------|--------------|
-| Stack | Blazor WebAssembly (.NET 9) | React 18 + TypeScript, Vite |
+| Stack | Blazor WebAssembly (.NET) | React 18 + TypeScript, Vite |
 | Routing | Blazor router | react-router |
 | Auth | OIDC + PKCE (Blazor WASM auth library) | `@auth0/auth0-react` |
 | Real-time | `EventSource` (SSE) | `EventSource` (SSE) |

@@ -1,0 +1,6 @@
+&at;echo off
+rem Start the MCP server (streamable HTTP at http://localhost:<port>/mcp) in its
+rem own console window and record its process ID in mcp.pid, so stop.cmd can
+rem stop it -- see proc.ps1. An MCP client that launches the server itself
+rem (stdio) runs  dotnet <this folder>\mcp\mcp.dll  directly instead.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0proc.ps1" -Action start -Name mcp -WorkDir "%~dp0mcp" -Command "dotnet mcp.dll --transport http"

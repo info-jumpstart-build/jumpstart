@@ -7,7 +7,8 @@ namespace jumpstart
 {
 
 
-	public class TemplateDefRecord
+	[CsvRecord]
+	public partial class TemplateDefRecord
 	{
 		public string COMMENT {get; set;}
 		public string TEMPLATE_TYPE {get; set;}
@@ -25,8 +26,7 @@ namespace jumpstart
 
 	        string templateDefPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "templates", templateDefName + ".csv");
 
-	        using (var reader = new StreamReader(templateDefPath))
-	        using (var csv = new CsvReader(reader, CultureInfo.InvariantCulture))
+	        using (var csv = CsvReader.FromFile(templateDefPath, CsvDefaults.Strict))
 	        {
 	            var records = csv.GetRecords<TemplateDefRecord>();
 	            foreach (TemplateDefRecord tdr in records)
