@@ -56,8 +56,9 @@ _stop_component() {
             echo "  $label: stopping pid $pid"
             kill "$pid" 2>/dev/null
             any=1
+            # Only for a live process: a stale file's terminal may now be in use for something else.
+            [[ -n "$tty" && "$tty" != "?" && "$tty" != "??" ]] && TTYS+=("$tty")
         fi
-        [[ -n "$tty" && "$tty" != "?" && "$tty" != "??" ]] && TTYS+=("$tty")
     done < "$pidfile"
     [[ "$any" -eq 0 ]] && echo "  $label: process(es) in pid file were already gone"
 }

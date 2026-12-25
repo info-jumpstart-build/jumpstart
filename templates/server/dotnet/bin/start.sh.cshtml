@@ -18,53 +18,50 @@ _cwd_of() {
     fi
 }
 
-# Poll (up to ~10s) for processes named $1 whose cwd is $2, and write
-# "PID TTY" (one pair per line) to $3. Used right after launching a
-# component, since Terminal windows/gnome-terminal take a moment to
-# actually start the command. The tty is recorded too (not just the pid)
-# so stop.sh can later close the actual Terminal.app window/tab the
-# process was running in, not just kill the process itself.
-_capture_pids() {
-    local name="$1" want_cwd="$2" pidfile="$3"
-    local tries=0
-    while [[ $tries -lt 20 ]]; do
-        local found=""
-        for pid in $(pgrep -x "$name" 2>/dev/null); do
-            if [[ "$(_cwd_of "$pid")" == "$want_cwd" ]]; then
-                local tty
-                tty="$(ps -p "$pid" -o tty= 2>/dev/null | tr -d ' ')"
-                found="${found}${pid} ${tty}"$'\n'
-            fi
-        done
-        if [[ -n "$found" ]]; then
-            printf '%s' "$found" > "$pidfile"
-            return 0
+# Print "PID TTY" for each process whose command line matches the pattern $1
+# and whose cwd is $2. The .NET components all run as a process named
+# "dotnet", so the name alone does not tell them apart. The tty is recorded
+# too (not just the pid) so stop.sh can later close the actual Terminal.app
+# window/tab the process was running in, not just kill the process itself.
+_find_pids() {
+    local pattern="$1" want_cwd="$2" pid
+    for pid in $(pgrep -f "$pattern" 2>/dev/null); do
+        if [[ "$(_cwd_of "$pid")" == "$want_cwd" ]]; then
+            echo "$pid $(ps -p "$pid" -o tty= 2>/dev/null | tr -d ' ')"
         fi
-        sleep 0.5
-        tries=$((tries + 1))
     done
-    rm -f "$pidfile"
-    return 1
 }
 
-echo "Starting api..."
-./api.sh
-_capture_pids "api" "$DIR" "$DIR/api.pid" || echo "  warning: could not find api's pid"
+# Start component $1 with ./$1.sh, unless it is already running, and write its
+# "PID TTY" lines to $1.pid. $2 is the pattern for its command line; its cwd is
+# the folder $1. Polls (up to ~10s), since Terminal windows/gnome-terminal take
+# a moment to actually start the command.
+_start_component() {
+    local name="$1" pattern="$2" found tries=0
+    found="$(_find_pids "$pattern" "$DIR/$name")"
+    if [[ -n "$found" ]]; then
+        echo "$name is already running."
+    else
+        echo "Starting $name..."
+        "./$name.sh"
+        while [[ -z "$found" && $tries -lt 20 ]]; do
+            sleep 0.5
+            found="$(_find_pids "$pattern" "$DIR/$name")"
+            tries=$((tries + 1))
+        done
+    fi
+    if [[ -n "$found" ]]; then
+        printf '%s\n' "$found" > "$DIR/$name.pid"
+    else
+        rm -f "$DIR/$name.pid"
+        echo "  warning: could not find $name's pid"
+    fi
+}
 
-echo "Starting scheduler..."
-./scheduler.sh
-_capture_pids "scheduler" "$DIR" "$DIR/scheduler.pid" || echo "  warning: could not find scheduler's pid"
-
-echo "Starting scriptagent..."
-./scriptagent.sh
-_capture_pids "scriptagent" "$DIR" "$DIR/scriptagent.pid" || echo "  warning: could not find scriptagent's pid"
-
-echo "Starting mcp..."
-./mcp.sh
-_capture_pids "mcp" "$DIR" "$DIR/mcp.pid" || echo "  warning: could not find mcp's pid"
-
-echo "Starting web..."
-./web.sh
-_capture_pids "node" "$DIR/web" "$DIR/web.pid" || echo "  warning: could not find web's pid"
+_start_component api "dotnet api\.dll"
+_start_component scheduler "dotnet scheduler\.dll"
+_start_component scriptagent "dotnet scriptagent\.dll"
+_start_component mcp "dotnet mcp\.dll"
+_start_component web "\.bin/vite|dotnet run" # React or Blazor
 
 echo "All components started. Run ./stop.sh to stop them."
