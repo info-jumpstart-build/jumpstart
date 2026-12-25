@@ -28,6 +28,7 @@ use common::{BaseObject, DatabaseProviderFactory, DomainObject, Logger};
 use serde_json::Value;
 
 use crate::db_connection::{DbConnection, PersistError, Row};
+use crate::list_request::{comparison, is_number, ListFilter, ListRequest};
 use crate::{db_persist_audit, db_persist_basic, db_persist_import};
 
 /// Process-wide switch to the `Import` persist strategy. Set once by the
@@ -585,6 +586,73 @@ impl DBPersist {
             .collect())
     }
 
+    /// Run a named query for one page of its rows. The query is wrapped, so any
+    /// SELECT works, including one edited in core.sql. Rows are ordered by id:
+    /// pages need an order that never changes, so the query's own is not used.
+    /// Returns the rows, the number of rows on all pages, and the distinct
+    /// values of the columns asked for (leaving out any with too many).
+    pub fn execute_query_page<T: DomainObject + Default>(
+        query_name: &str,
+        request: &ListRequest,
+        connection_name: &str,
+    ) -> Result<(Vec<T>, i64, serde_json::Map<String, Value>), PersistError> {
+        let query = Self::get_query_by_name(query_name, connection_name)?
+            .ok_or_else(|| PersistError::Db(format!("Query '{}' not found in core.sql", query_name)))?;
+        let data_source = match query.get("data_source_name") {
+            Value::String(s) if !s.is_empty() => s,
+            _ => connection_name.to_string(),
+        };
+        let provider = DatabaseProviderFactory::create_provider(&data_source);
+        // The line break ends any comment on the query's last line.
+        let source = format!("FROM (\n{}\n) q", without_order(&value_to_plain(&query.get("sql_text"))));
+        let filtered = format!("{}{}", source, filter_sql(&request.filters, &data_source));
+        let paged = request.limit > 0 || request.offset > 0;
+
+        let mut sql = format!("SELECT q.* {} ORDER BY q.{}", filtered, provider.format_column_name("id"));
+        if paged {
+            sql.push_str(&format!(" OFFSET {} ROWS", request.offset));
+        }
+        if request.limit > 0 {
+            sql.push_str(&format!(" FETCH NEXT {} ROWS ONLY", request.limit));
+        }
+        let rows = Self::select_into::<T>(&sql, &data_source)?;
+
+        let mut total = rows.len() as i64;
+        if paged {
+            let counted = Self::select(&format!("SELECT COUNT(*) AS n {}", filtered), &data_source)?;
+            total = counted
+                .first()
+                .and_then(|row| row.get("n"))
+                .and_then(|n| value_to_plain(n).parse().ok())
+                .unwrap_or(total);
+        }
+
+        let mut choices = serde_json::Map::new();
+        for column in &request.choices {
+            let text = provider.format_as_text(&format!("q.{}", provider.format_column_name(column)));
+            let found = Self::select(
+                &format!(
+                    "SELECT DISTINCT {} AS v {} ORDER BY v OFFSET 0 ROWS FETCH NEXT {} ROWS ONLY",
+                    text, source, MAX_CHOICES + 1
+                ),
+                &data_source,
+            )?;
+            if found.len() <= MAX_CHOICES {
+                let mut values: Vec<String> = found
+                    .iter()
+                    .map(|row| match row.get("v") {
+                        Some(Value::String(s)) => s.clone(),
+                        _ => String::new(),
+                    })
+                    .collect();
+                values.sort_by_key(|v| v.to_lowercase());
+                values.dedup();
+                choices.insert(column.clone(), Value::from(values));
+            }
+        }
+        Ok((rows, total, choices))
+    }
+
     pub fn clear_query_cache() {
         query_cache().lock().unwrap().clear();
     }
@@ -609,6 +677,70 @@ pub(crate) fn user_name() -> String {
     std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
         .unwrap_or_else(|_| "unknown".to_string())
+}
+
+/// More values than this and a drop-down list is no use; the caller filters by typing.
+const MAX_CHOICES: usize = 200;
+
+/// The WHERE clause for a list's filters, which ListRequest::parse has checked.
+fn filter_sql(filters: &[ListFilter], connection_name: &str) -> String {
+    let provider = DatabaseProviderFactory::create_provider(connection_name);
+    let conditions: Vec<String> = filters
+        .iter()
+        .map(|f| {
+            let column = format!("q.{}", provider.format_column_name(&f.column));
+            let text = provider.format_as_text(&column);
+            let literal = |s: &str| provider.format_value(&Value::String(s.to_string()));
+            match (f.op.as_str(), comparison(&f.op)) {
+                (_, Some(op)) if is_number(&f.value) => format!("{} {} {}", column, op, f.value),
+                (_, Some(op)) => format!("{} {} {}", column, op, literal(&f.value)),
+                ("is", _) if f.value.is_empty() => format!("({} IS NULL OR {} = '')", column, text),
+                ("is", _) => format!("{} = {}", text, literal(&f.value)),
+                _ => {
+                    let mut pattern = String::from("%");
+                    for c in f.value.chars() {
+                        if matches!(c, '!' | '%' | '_' | '[') {
+                            pattern.push('!');
+                        }
+                        pattern.push(c);
+                    }
+                    pattern.push('%');
+                    format!("LOWER({}) LIKE LOWER({}) ESCAPE '!'", text, literal(&pattern))
+                }
+            }
+        })
+        .collect();
+    if conditions.is_empty() {
+        String::new()
+    } else {
+        format!("\nWHERE {}", conditions.join("\n  AND "))
+    }
+}
+
+/// SQL Server does not allow ORDER BY inside a wrapped query. One that decides
+/// which rows are returned (with TOP, LIMIT, OFFSET or FETCH) has to stay.
+fn without_order(sql: &str) -> &str {
+    let sql = sql.trim_end_matches(|c: char| c.is_whitespace() || c == ';');
+    // ASCII only, so that positions stay the same as in `sql`.
+    let upper = sql.to_ascii_uppercase();
+    let mut from = upper.len();
+    while let Some(start) = upper[..from].rfind("ORDER") {
+        from = start;
+        let tail = &upper[start..];
+        let mut words = tail.split_whitespace();
+        let is_order_by = words.next() == Some("ORDER")
+            && words.next() == Some("BY")
+            && upper[..start].ends_with(char::is_whitespace);
+        if !is_order_by {
+            continue;
+        }
+        let mut start_words = upper.split_whitespace();
+        let limits = (start_words.next() == Some("SELECT") && start_words.next() == Some("TOP"))
+            || words.any(|w| matches!(w, "LIMIT" | "OFFSET" | "FETCH"));
+        let inside = tail.contains(|c| matches!(c, '(' | ')' | '\''));
+        return if limits || inside { sql } else { &sql[..start] };
+    }
+    sql
 }
 
 fn value_to_plain(v: &Value) -> String {

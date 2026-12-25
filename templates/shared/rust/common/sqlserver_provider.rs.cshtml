@@ -40,6 +40,10 @@ impl DatabaseProvider for SqlServerProvider {
         format!("[{}]", column_name)
     }
 
+    fn format_as_text(&self, expression: &str) -> String {
+        format!("CAST({} AS NVARCHAR(4000))", expression)
+    }
+
     fn format_value(&self, value: &Value) -> String {
         render_value(value)
     }

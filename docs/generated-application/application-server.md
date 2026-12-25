@@ -23,6 +23,7 @@ The REST contract, security model, audit behavior, and notification protocol are
 | Method | Route | Description |
 |--------|-------|-------------|
 | `GET` | `/api/{entity}` | List all (View objects with resolved enum names) |
+| `GET` | `/api/{entity}/page` | One page of the list (see [Paged lists](#paged-lists)) |
 | `GET` | `/api/{entity}/{id}` | Get by ID (raw domain object) |
 | `GET` | `/api/{entity}/view/{id}` | Get view by ID (with resolved FK display values) |
 | `GET` | `/api/{entity}/enum` | Enum list `[{id, rwkString}]` for dropdowns |
@@ -38,6 +39,21 @@ The REST contract, security model, audit behavior, and notification protocol are
 | `POST` | `/api/chat/message` | Streaming chat-agent turn (Rust only — see [Chat Agent](../rust/llm-chat.md)) |
 
 Entity names are matched case-insensitively against the domain name (`Customer`) or table name (`customer`).
+
+### Paged lists
+
+`GET /api/{entity}/page` returns `{ "rows": [...], "total": 312, "choices": {...} }`. Every parameter is optional:
+
+| Parameter | Meaning |
+|---|---|
+| `limit`, `offset` | The most rows to return (0 for all), and how many to skip |
+| `filter` | A JSON array of `{column, op, value}`, all of which must match. `op` is `contains`, `is` (exact text; empty for no value), or `eq`, `gt`, `ge`, `lt`, `le` with a number or a `yyyy-MM-ddTHH:mm:ss` date |
+| `choices` | Column names separated by commas. Returns the distinct values of each, leaving out any column with more than 200 |
+
+- `total` counts the rows on all pages, after filtering. Rows are always in `id` order.
+- It runs the same `{schema}.{table}-select` query from `core.sql` as the full list, and needs the same `select` permission.
+- A filter that is not valid is refused with status 400.
+- In .NET, an override of `select()` that hides rows must also override `select<T>(ListRequest request)`, or the list pages will still show them.
 
 ### .NET implementation
 
@@ -99,7 +115,7 @@ Interception entry point            .NET: proxy.Invoke()   Rust: LogicExec::call
   |
   +---> After hooks:
   |       1. Logging
-  |       2. Notification publish (on insert/update/put) → SSE
+  |       2. Notification publish (on insert/update/put/delete) → SSE
   |       3. Post-event scripts
   v
 Result
@@ -272,7 +288,7 @@ Results are cached per (user, operation). The seed data bootstraps an admin role
 
 Record changes propagate to browsers over **Server-Sent Events** — the same protocol in both backends (this replaced the original SignalR design):
 
-- The after-hook on `insert`/`update`/`put` publishes `{DomainObjectName, InstanceId, JsonData}`.
+- The after-hook on `insert`/`update`/`put`/`delete` publishes `{DomainObjectName, InstanceId, JsonData}`. For a delete, `JsonData` holds only the `id`.
 - The API server delivers its own notifications directly to its in-process SSE registry; changes made by *other* nodes (scheduler, agent, another API instance) arrive via `POST /api/Notification/publish`, fanned out across the online API servers registered in `core.server_node` (skipping self to avoid double delivery).
 - Browsers connect to `GET /api/Notification/stream` with `EventSource` and receive `PropertyUpdated` events, filtered client-side by domain object name.
 - Stale connections are pruned by a heartbeat. Cross-instance scale-out would move fan-out to `LISTEN/NOTIFY` or a message bus.

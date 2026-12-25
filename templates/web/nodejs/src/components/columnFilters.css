@@ -21,12 +21,3 @@
 .column-filter-row .column-filter-on {
   background-color: #e3f2b3 !important;
 }
-
-.column-filter-summary {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 2rem;
-  color: #6c757d;
-  font-size: 0.875rem;
-}

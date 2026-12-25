@@ -70,6 +70,20 @@ impl @(domainObj)Logic {
         )?)
     }
 
+    /// One page of rows, filtered as asked: {rows, total, choices}.
+    pub(crate) fn select_page(&self, request: &Value) -> Result<Value, LogicError> {
+        Logger::debug("Processing @(domainObj)Logic select page");
+        let request = ListRequest::parse(request).map_err(PersistError::Db)?;
+        let (rows, total, choices) = DBPersist::execute_query_page::<@(domainObj)>(
+            "@(schemaName).@(tableName)-select",
+            &request,
+            "default",
+        )?;
+        let cols = @(domainObj)::columns();
+        let rows: Vec<Value> = rows.iter().map(|o| to_typed_json(&o.base.data, &cols)).collect();
+        Ok(serde_json::json!({ "rows": rows, "total": total, "choices": choices }))
+    }
+
     pub(crate) fn get(&self, id: i64) -> Result<Option<@(domainObj)>, LogicError> {
         Logger::debug(format!("Processing @(domainObj)Logic get ID={}", id));
         let sql = format!(
@@ -271,6 +285,9 @@ impl LogicDispatch for @(domainObj)Logic {
     ) -> Result<Value, LogicError> {
         match method {
             "select" => {
+                if let Some(request) = ctx.args.get("list_request") {
+                    return self.select_page(request);
+                }
                 let rows = self.select()?;
                 let cols = @(domainObj)::columns();
                 Ok(Value::Array(

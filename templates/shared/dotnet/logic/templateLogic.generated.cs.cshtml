@@ -22,6 +22,7 @@ namespace @namespaceName
         List<@(domainObj)> select();
         List<TBaseObject> select<TBaseObject>() where TBaseObject : BaseObject, new();
         List<TBaseObject> select<TBaseObject>(string queryName) where TBaseObject : BaseObject, new();
+        ListPage<TBaseObject> select<TBaseObject>(ListRequest request) where TBaseObject : BaseObject, new();
         @(domainObj) get(long id);
        
 
@@ -109,6 +110,20 @@ namespace @namespaceName
             List<TBaseObject> @(domainVar)s = DBPersist.ExecuteQueryByName<TBaseObject>(queryName);
 
             return @(domainVar)s;
+        }
+
+        /// <summary>
+        /// Selects one page of domain objects, filtered as asked. The list screens use this one, so an
+        /// override that hides rows has to cover it as well as <c>select()</c>.
+        /// </summary>
+        /// <typeparam name="TBaseObject">The type to which the results will be mapped. Must inherit from <see cref="BaseObject"/> and have a parameterless constructor.</typeparam>
+        /// <param name="request">The page and the filters.</param>
+        /// <returns>The rows of that page and the number of rows on all pages.</returns>
+        public virtual ListPage<TBaseObject> select<TBaseObject>(ListRequest request) where TBaseObject : BaseObject, new()
+        {
+            Logger.Debug("Processing @(domainObj)Logic select<TBaseObject> page");
+
+            return DBPersist.ExecuteQueryByName<TBaseObject>("@(schemaName).@(tableName)-select", request);
         }
 
        

@@ -71,6 +71,11 @@ namespace @Model.Name
             return $"\"{columnName}\"";
         }
 
+        public string FormatAsText(string expression)
+        {
+            return $"CAST({expression} AS TEXT)";
+        }
+
         public string FormatValue(object value)
         {
             if (value == null) return "NULL";

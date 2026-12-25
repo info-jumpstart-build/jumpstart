@@ -82,9 +82,9 @@
         displayColumns.Add((col.Key, col.Label, imageKey, col.Filter));
     }
 }
-import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { useApiClient, openNotificationStream, type ApiClient } from "../api/apiClient";
+import { useApiClient } from "../api/apiClient";
+import { useListPage } from "../components/listPage";
 import DataTableContextMenu, { type DataTableContextMenuColumn, type ContextMenuItem } from "../components/DataTableContextMenu";
 
 // Row shape returned by GET /api/workflow and /api/workflow/view/{id} --
@@ -123,111 +123,15 @@ else
 }
 ];
 
-// Matches the server's PropertyUpdateMessage (see
-// server/dotnet/api/EventAggregator.core.cs.cshtml and
-// shared/rust/logic/notification.core.rs.cshtml).
-interface PropertyUpdateMessage {
-  DomainObjectName: string;
-  InstanceId: number;
-  JsonData: string;
-  Timestamp: string;
-}
-
-// No explicit `: Promise<WorkflowView[]>` return type here -- a bare
-// `Identifier<...>` outside a `<text>`-wrapped code region can make
-// RazorLight's markup parser mistake it for an HTML/JSX tag opening, same
-// as everywhere else in this file. TypeScript infers the return type fine
-// from the `as WorkflowView[]` cast below.
-async function fetchWorkflowList(api: ApiClient) {
-  return (await api.get("/api/@(workflowObj.DomainVar)")) as WorkflowView[];
-}
-
 export default function ListWorkflowCore() {
   const api = useApiClient();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [list, setList] = useState(null as WorkflowView[] | null);
-  // Typed via the initial value's "as" cast (rather than useRef<EventSource
-  // | null>(...)) -- a bare `Identifier<...>` outside a `<text>`-wrapped code
-  // region can make RazorLight's markup parser mistake it for an HTML/JSX
-  // tag opening.
-  const sseRef = useRef(null as EventSource | null);
-  const listRef = useRef(null as WorkflowView[] | null);
-  useEffect(() => {
-    listRef.current = list;
-  }, [list]);
-
-  const reloadList = useCallback(async () => {
-    try {
-      setList(await fetchWorkflowList(api));
-    } catch (err) {
-      console.error("ListWorkflowCore: error reloading list", err);
-    }
-  }, [api]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    fetchWorkflowList(api)
-      .then((data) => {
-        if (!cancelled) setList(data);
-      })
-      .catch((err) => console.error("ListWorkflowCore: error loading list", err));
-
-    return () => {
-      cancelled = true;
-    };
-  }, [api]);
-
-  // Real-time updates, same SSE stream every other list page uses. Opening
-  // the stream is async (it first mints a stream ticket over a normal,
-  // authenticated POST -- see openNotificationStream), so this guards against
-  // the effect's cleanup running before that mint call resolves (e.g. fast
-  // unmount right after mount).
-  useEffect(() => {
-    let cancelled = false;
-
-    openNotificationStream(api)
-      .then((source) => {
-        if (cancelled) {
-          source.close();
-          return;
-        }
-        sseRef.current = source;
-
-        source.addEventListener("PropertyUpdated", async (event: MessageEvent) => {
-          try {
-            const message: PropertyUpdateMessage = JSON.parse(event.data);
-            if (message.DomainObjectName !== DOMAIN_OBJECT_NAME) return;
-
-            const index = (listRef.current ?? []).findIndex((item) => item.id === message.InstanceId);
-            if (index >= 0) {
-              const updated = (await api.get(`/api/@(workflowObj.DomainVar)/view/${message.InstanceId}`)) as WorkflowView;
-              setList((current) => {
-                if (!current) return current;
-                const next = [...current];
-                const i = next.findIndex((item) => item.id === message.InstanceId);
-                if (i >= 0) next[i] = updated;
-                return next;
-              });
-            } else {
-              await reloadList();
-            }
-          } catch (err) {
-            console.error("ListWorkflowCore: error handling notification", err);
-          }
-        });
-      })
-      .catch((err) => console.error("ListWorkflowCore: error opening notification stream", err));
-
-    return () => {
-      cancelled = true;
-      sseRef.current?.close();
-      sseRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api]);
+  // No type argument here -- a bare `Identifier<...>` outside a `<text>`-wrapped
+  // code region can make RazorLight's markup parser mistake it for an HTML/JSX
+  // tag opening. The rows are cast below instead.
+  const { rows, listControls } = useListPage("/api/@(workflowObj.DomainVar)", DOMAIN_OBJECT_NAME, columns);
 
   // Fire-and-forget, same as Blazor's RunWorkflow (no result to show --
   // progress/status shows up via the SSE-driven exec_status update above).
@@ -240,12 +144,12 @@ export default function ListWorkflowCore() {
   const contextMenuItems: ContextMenuItem[] = [{ label: "Run", action: runWorkflow }];
 
   function onAdd() {
-    const returnUrl = encodeURIComponent(location.pathname);
+    const returnUrl = encodeURIComponent(location.pathname + location.search);
     navigate(`/edit-@(workflowObj.DomainVar)?returnUrl=${returnUrl}`);
   }
 
   function onEdit(item: WorkflowView) {
-    const returnUrl = encodeURIComponent(location.pathname);
+    const returnUrl = encodeURIComponent(location.pathname + location.search);
     navigate(`/edit-@(workflowObj.DomainVar)/${item.id}?returnUrl=${returnUrl}`);
   }
 
@@ -255,9 +159,9 @@ export default function ListWorkflowCore() {
       <p>This page demonstrates fetching @(workflowObj.Label) data from the server.</p>
 
       <DataTableContextMenu
-        data={list}
+        data={rows as WorkflowView[] | null}
         columns={columns}
-        filterKey={DOMAIN_OBJECT_NAME}
+        listControls={listControls}
         showActions
         showAddButton
         onEdit={onEdit}

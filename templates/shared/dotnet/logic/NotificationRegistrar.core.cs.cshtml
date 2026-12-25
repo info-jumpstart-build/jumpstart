@@ -49,8 +49,14 @@ namespace @(Model.Namespace)
                                 if (arg is BaseObject argObject)
                                 {
                                     await PublishPropertyUpdates(domainObj, argObject, method, args);
-                                    break; // Only process first BaseObject found
+                                    return; // Only process first BaseObject found
                                 }
+                            }
+
+                            // delete(long id) carries no record, only its id
+                            if (args.Length > 0 && args[0] is long id)
+                            {
+                                await PublishPropertyUpdates(domainObj, new BaseObject() { { "id", id } }, method, args);
                             }
                         }
                     }
@@ -70,7 +76,7 @@ namespace @(Model.Namespace)
         /// </summary>
         private static async global::System.Threading.Tasks.Task PublishPropertyUpdates(string domainObj, BaseObject baseObject, MethodInfo method, object[] args)
         {
-            // Only handle insert/update operations. If this callback is for another method,
+            // Only handle operations that change records. If this callback is for another method,
             // skip publishing notifications.
             if (method == null)
             {
@@ -79,9 +85,11 @@ namespace @(Model.Namespace)
 
             string methodName = method.Name ?? string.Empty;
             if (!methodName.StartsWith("Insert", StringComparison.OrdinalIgnoreCase)
-                && !methodName.StartsWith("Update", StringComparison.OrdinalIgnoreCase))
+                && !methodName.StartsWith("Update", StringComparison.OrdinalIgnoreCase)
+                && !methodName.StartsWith("Put", StringComparison.OrdinalIgnoreCase)
+                && !methodName.StartsWith("Delete", StringComparison.OrdinalIgnoreCase))
             {
-                // Not an insert or update method - nothing to publish
+                // Not a method that changes records - nothing to publish
                 return;
             }
 

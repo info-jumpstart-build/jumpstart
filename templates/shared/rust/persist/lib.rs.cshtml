@@ -7,6 +7,8 @@
 pub mod db_connection;
 #[path = "i_db_persist.core.rs"]
 pub mod i_db_persist;
+#[path = "list_request.core.rs"]
+pub mod list_request;
 #[path = "db_persist.core.rs"]
 pub mod db_persist;
 #[path = "db_persist_audit.core.rs"]
@@ -19,3 +21,4 @@ pub mod db_persist_import;
 pub use db_connection::{DbConnection, PersistError, Row};
 pub use db_persist::DBPersist;
 pub use i_db_persist::IDbPersist;
+pub use list_request::ListRequest;

@@ -7,13 +7,14 @@
 // complexity to the shared component every ordinary list page uses.
 import { useState } from "react";
 import type { MouseEvent } from "react";
-import { formatValue, useColumnFilters, type FilterKind } from "./columnFilters";
+import { formatValue, type FilterKind } from "./columnFilters";
+import type { ListControls } from "./listPage";
 import "./DataTableContextMenu.css";
 
 export interface DataTableContextMenuColumn {
   key: string;
   label: string;
-  // Used only when filterKey is set; text when left out.
+  // Used only with listControls; text when left out.
   filter?: FilterKind;
   // If set, render this column as an <img> using the row's [imageKey]
   // field as the src (falling back to the column's own text value when
@@ -37,8 +38,8 @@ interface DataTableContextMenuProps<T> {
   onDelete?: (item: T) => void;
   onAdd?: () => void;
   contextMenuItems?: ContextMenuItem[];
-  // Set to show filters in the column headings; names where they are remembered.
-  filterKey?: string;
+  // From useListPage: column filters, rows per page and links between pages.
+  listControls?: ListControls;
 }
 
 function rowId(row: Record<string, unknown>): number {
@@ -68,11 +69,10 @@ export default function DataTableContextMenu<T>({
   onDelete,
   onAdd,
   contextMenuItems,
-  filterKey,
+  listControls,
 }: DataTableContextMenuProps<T>) {
   const [menu, setMenu] = useState(null as { x: number; y: number; rowId: number } | null);
 
-  const { rows, cells, summary } = useColumnFilters(data, columns, filterKey);
   const colSpan = columns.length + (showActions ? 1 : 0);
 
   function onRowContextMenu(e: MouseEvent, id: number) {
@@ -89,7 +89,7 @@ export default function DataTableContextMenu<T>({
 
   return (
     <>
-      {summary}
+      {listControls?.header}
       <div className="table-responsive">
         <table className="table table-striped table-bordered table-hover">
           <thead className="table-dark">
@@ -99,9 +99,9 @@ export default function DataTableContextMenu<T>({
               ))}
               {showActions && <th>Actions</th>}
             </tr>
-            {cells && (
+            {listControls && (
               <tr className="column-filter-row">
-                {cells}
+                {listControls.filterCells}
                 {showActions && <th></th>}
               </tr>
             )}
@@ -116,17 +116,11 @@ export default function DataTableContextMenu<T>({
             ) : data.length === 0 ? (
               <tr>
                 <td colSpan={colSpan} className="text-center text-muted">
-                  No data available
-                </td>
-              </tr>
-            ) : rows?.length === 0 ? (
-              <tr>
-                <td colSpan={colSpan} className="text-center text-muted">
-                  No rows match the filters
+                  {listControls?.filtered ? "No rows match the filters" : "No data available"}
                 </td>
               </tr>
             ) : (
-              rows?.map((item, index) => {
+              data.map((item, index) => {
                 const row = item as Record<string, unknown>;
                 const id = rowId(row);
                 return (
@@ -171,6 +165,7 @@ export default function DataTableContextMenu<T>({
           </tbody>
         </table>
       </div>
+      {listControls?.footer}
 
       {showAddButton && onAdd && (
         <div className="mt-3">

@@ -24,6 +24,8 @@ pub trait DatabaseProvider: Send + Sync {
 
     /// Render a literal value into SQL (used for static data / debugging).
     fn format_value(&self, value: &Value) -> String;
+    /// An expression that converts another expression to text.
+    fn format_as_text(&self, expression: &str) -> String;
 }
 
 /// Shared literal-rendering helper (single-quote escape, NULL handling).

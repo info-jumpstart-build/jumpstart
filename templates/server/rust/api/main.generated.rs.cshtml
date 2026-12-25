@@ -7,6 +7,8 @@
 // domain name or the snake_case table name):
 //
 //   GET    /api/<obj>                     -> [view, ...]        (select)
+//   GET    /api/<obj>/page?limit=&offset=&filter=&choices=
+//                                         -> {rows, total, choices} (select)
 //   GET    /api/<obj>/{id}                -> object             (get)
 //   GET    /api/<obj>/view/{id}           -> view              (view)
 //   GET    /api/<obj>/enum                -> [{id, rwkString}]  (enum)
@@ -335,6 +337,8 @@ fn handle(request: &Request) -> Response {
             let (obj, seg) = (rest[0], rest[1]);
             if seg.eq_ignore_ascii_case("enum") {
                 exec_response(obj, "enum", LogicContext::new())
+            } else if seg.eq_ignore_ascii_case("page") {
+                page_response(request, obj)
             } else if obj.eq_ignore_ascii_case("notification") && seg.eq_ignore_ascii_case("stream") {
                 sse_stream()
             } else if obj.eq_ignore_ascii_case("navmenu") && seg.eq_ignore_ascii_case("byparent") {
@@ -425,6 +429,36 @@ fn exec_response(obj: &str, method: &str, mut ctx: LogicContext) -> Response {
     match object_exec(obj, method, &mut ctx) {
         Ok(value) => Response::json(&value),
         Err(e) => error_response(e),
+    }
+}
+
+/// One page of a list. Authorized and hooked as "select", like the whole list.
+fn page_response(request: &Request, obj: &str) -> Response {
+    let number = |name: &str| match request.get_param(name) {
+        Some(text) if !text.is_empty() => text.parse::<i64>().map_err(|_| format!("The {} is not a number.", name)),
+        _ => Ok(0),
+    };
+    let list_request = || -> Result<Value, String> {
+        let filter = match request.get_param("filter") {
+            Some(text) if !text.is_empty() => serde_json::from_str::<Vec<Value>>(&text)
+                .map_err(|_| "The list filter is not valid JSON.".to_string())?,
+            _ => Vec::new(),
+        };
+        let choices = request.get_param("choices").unwrap_or_default();
+        let choices: Vec<&str> = choices.split(',').filter(|c| !c.is_empty()).collect();
+        let value = serde_json::json!({
+            "limit": number("limit")?, "offset": number("offset")?, "filter": filter, "choices": choices
+        });
+        persist::ListRequest::parse(&value)?;
+        Ok(value)
+    };
+    match list_request() {
+        Ok(value) => {
+            let mut ctx = LogicContext::new();
+            ctx.set_arg("list_request", value);
+            exec_response(obj, "select", ctx)
+        }
+        Err(reason) => Response::text(reason).with_status_code(400),
     }
 }
 

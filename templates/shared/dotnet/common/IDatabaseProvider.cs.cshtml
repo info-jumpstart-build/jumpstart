@@ -14,6 +14,8 @@ namespace @Model.Name
         string FormatTableName(string tableName);
         string FormatColumnName(string columnName);
         string FormatValue(object value);
+        /// <summary>An expression that converts another expression to text.</summary>
+        string FormatAsText(string expression);
         string GetParameterPrefix();
     }
 } 

@@ -1,8 +1,6 @@
-// Column-heading filters for the list pages, shared by DataTable and
-// DataTableContextMenu. A list page already holds every row, so filtering
-// happens here in the browser, without calling the API again.
-import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
-import "./columnFilters.css";
+// Column-heading filters for the list pages (see listPage.tsx). What is typed is
+// turned into conditions here; the server applies them, so that they cover every
+// page of the list and not only the rows on screen.
 
 // text:   the value contains what was typed
 // number: 5 | >5 | >=5 | <5 | <=5 | 5..10
@@ -16,20 +14,25 @@ export interface FilterColumn {
   filter?: FilterKind;
 }
 
+// What was typed or chosen, by column key. A chosen value starts with "=", which
+// tells it from text typed into the box a long drop-down list is replaced by.
+export type Filters = { [key: string]: string };
+
+// The distinct values of each choice column. One with too many has no entry.
+export type Choices = { [key: string]: string[] };
+
+// Matches the server's ListFilter.
+export interface Condition {
+  column: string;
+  op: "contains" | "is" | "eq" | "gt" | "ge" | "lt" | "le";
+  value: string;
+}
+
 export function formatValue(value: unknown): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "string" && value === "{}") return "";
   return String(value);
 }
-
-type Test = (value: unknown) => boolean;
-type Filters = { [key: string]: string };
-
-// Not a value a column can hold, so it cannot be mistaken for one.
-const BLANK = "\u0000";
-
-// Beyond this many values a drop-down is harder to use than typing.
-const MAX_CHOICES = 200;
 
 const HELP = {
   text: { placeholder: "Contains...", title: "Shows rows containing this text" },
@@ -37,186 +40,130 @@ const HELP = {
   date: { placeholder: "e.g. 2026-12", title: "Examples: 2026-12   2026-12-31   >=2026-01-15   2026-01-01..2026-03-31" },
 };
 
-function parseNumber(text: string): number | null {
-  const cleaned = text.replace(/,/g, "").trim();
-  return cleaned === "" || Number.isNaN(Number(cleaned)) ? null : Number(cleaned);
+// A typed bound covers from "first" up to, but not including, "next". For a number
+// there is no next one, so "next" is null.
+interface Bound {
+  first: string;
+  next: string | null;
 }
 
-function parseDate(text: string): string | null {
-  const cleaned = text.trim().replace(" ", "T");
-  return /^\d{4}(-\d{2}(-\d{2}(T\d{2}(:\d{2}(:\d{2})?)?)?)?)?$/.test(cleaned) ? cleaned : null;
+function parseNumber(text: string): Bound | null {
+  const cleaned = text.replace(/[,\s]/g, "").replace(/^(-?)\./, "$10.");
+  return /^-?\d{1,30}(\.\d{1,30})?$/.test(cleaned) ? { first: cleaned, next: null } : null;
 }
 
-// Compares a value with a typed bound: negative, zero or positive, as in sort().
-// Null when the row has no value.
-function compareNumber(value: unknown, bound: number): number | null {
-  const text = formatValue(value);
-  return text === "" ? null : Number(text) - bound;
+function parseDate(text: string): Bound | null {
+  const match = /^(\d{4})(?:-(\d{2})(?:-(\d{2})(?:[T ](\d{2})(?::(\d{2})(?::(\d{2}))?)?)?)?)?$/.exec(text.trim());
+  if (!match) return null;
+  const parts = match.slice(1).filter((part) => part !== undefined).map(Number);
+  const [year, month = 1, day = 1, hour = 0, minute = 0, second = 0] = parts;
+
+  // UTC throughout, so the browser's time zone never shifts what was typed.
+  const at = (...p: [number, number, number, number, number, number]) => new Date(Date.UTC(...p));
+  const text19 = (date: Date) => date.toISOString().slice(0, 19);
+  const first = at(year, month - 1, day, hour, minute, second);
+  // Date.UTC turns 31 February into a day in March: refuse it instead.
+  const typed = [year, month, day, hour, minute, second].map((n) => String(n).padStart(2, "0"));
+  if (year < 1000 || year > 9998 || text19(first) !== `${typed.slice(0, 3).join("-")}T${typed.slice(3).join(":")}`) return null;
+
+  const step = (index: number) => (parts.length - 1 === index ? 1 : 0);
+  const next = at(year + step(0), month - 1 + step(1), day + step(2), hour + step(3), minute + step(4), second + step(5));
+  return { first: text19(first), next: text19(next) };
 }
 
-// Compares only as much of the date as was typed, so <=2026-12-31 includes all of
-// that day and 2026-12 is the whole month.
-function compareDate(value: unknown, bound: string): number | null {
-  const text = formatValue(value).slice(0, bound.length);
-  return text === "" ? null : text < bound ? -1 : text > bound ? 1 : 0;
-}
-
-function rangeTest<B>(
-  text: string,
-  parse: (text: string) => B | null,
-  compare: (value: unknown, bound: B) => number | null,
-): Test | null {
-  const check = (bound: B, accept: (order: number) => boolean): Test => (value) => {
-    const order = compare(value, bound);
-    return order !== null && accept(order);
-  };
+function rangeConditions(column: string, text: string, parse: (text: string) => Bound | null): Condition[] | null {
+  const from = (bound: Bound): Condition => ({ column, op: "ge", value: bound.first });
+  const upTo = (bound: Bound): Condition =>
+    bound.next === null ? { column, op: "le", value: bound.first } : { column, op: "lt", value: bound.next };
 
   const range = text.split("..");
   if (range.length === 2) {
-    const from = parse(range[0]);
-    const to = parse(range[1]);
-    if (from === null || to === null) return null;
-    const above = check(from, (order) => order >= 0);
-    const below = check(to, (order) => order <= 0);
-    return (value) => above(value) && below(value);
+    const start = parse(range[0]);
+    const end = parse(range[1]);
+    return start && end ? [from(start), upTo(end)] : null;
   }
 
   const [, operator, rest] = /^(>=|<=|>|<|=)?(.*)$/.exec(text) ?? [];
   const bound = parse(rest ?? "");
-  if (bound === null) return null;
+  if (!bound) return null;
   switch (operator) {
     case ">":
-      return check(bound, (order) => order > 0);
+      return [bound.next === null ? { column, op: "gt", value: bound.first } : { column, op: "ge", value: bound.next }];
     case ">=":
-      return check(bound, (order) => order >= 0);
+      return [from(bound)];
     case "<":
-      return check(bound, (order) => order < 0);
+      return [{ column, op: "lt", value: bound.first }];
     case "<=":
-      return check(bound, (order) => order <= 0);
+      return [upTo(bound)];
     default:
-      return check(bound, (order) => order === 0);
+      return bound.next === null ? [{ column, op: "eq", value: bound.first }] : [from(bound), upTo(bound)];
   }
 }
 
-// The test for what was typed, or null if it is not (yet) a valid filter.
-function createTest(kind: FilterKind, typed: string): Test | null {
+// The conditions for one column, or null if what was typed is not (yet) a valid filter.
+function columnConditions(column: FilterColumn, typed: string): Condition[] | null {
   const text = typed.trim();
-  switch (kind) {
+  switch (column.filter) {
     case "number":
-      return rangeTest(text, parseNumber, compareNumber);
+      return rangeConditions(column.key, text, parseNumber);
     case "date":
-      return rangeTest(text, parseDate, compareDate);
+      return rangeConditions(column.key, text, parseDate);
     case "choice":
-      return (value) => formatValue(value) === (typed === BLANK ? "" : typed);
+      if (typed.startsWith("=")) return [{ column: column.key, op: "is", value: typed.slice(1) }];
+      return [{ column: column.key, op: "contains", value: text }];
     default:
-      return (value) => formatValue(value).toLowerCase().includes(text.toLowerCase());
+      return [{ column: column.key, op: "contains", value: text }];
   }
 }
 
-function loadFilters(storageKey: string | null): Filters {
-  if (!storageKey) return {};
-  try {
-    return JSON.parse(sessionStorage.getItem(storageKey) ?? "{}") as Filters;
-  } catch {
-    return {};
-  }
+// The conditions for every valid filter; one that is not valid is left out.
+export function toConditions(columns: FilterColumn[], filters: Filters): Condition[] {
+  return columns.flatMap((column) => {
+    const typed = filters[column.key];
+    return typed?.trim() ? (columnConditions(column, typed) ?? []) : [];
+  });
 }
 
-interface ColumnFilters<T> {
-  // The rows that pass every filter. Null while the data is loading.
-  rows: T[] | null;
-  // Cells for a second heading row, one per column. Null when filters are off.
-  cells: ReactNode;
-  // The row count and the Clear filters button. Null when filters are off.
-  summary: ReactNode;
+interface FilterCellsProps {
+  columns: FilterColumn[];
+  filters: Filters;
+  // Null until loaded.
+  choices: Choices | null;
+  onChange: (key: string, value: string) => void;
 }
 
-// filterKey turns the filters on and names where they are remembered, so that
-// they are still set on returning from an edit page. Each browser tab has its own.
-export function useColumnFilters<T>(data: T[] | null, columns: FilterColumn[], filterKey?: string): ColumnFilters<T> {
-  const storageKey = filterKey ? `listFilters.${filterKey}` : null;
-  const [filters, setFilters] = useState<Filters>(() => loadFilters(storageKey));
-  // Keeps typing responsive when the table is long.
-  const applied = useDeferredValue(filters);
-
-  useEffect(() => {
-    if (storageKey) sessionStorage.setItem(storageKey, JSON.stringify(filters));
-  }, [storageKey, filters]);
-
-  // The values offered by each drop-down. A column with too many has no entry,
-  // and is filtered by typing instead.
-  const choices = useMemo(() => {
-    const result: { [key: string]: string[] } = {};
-    if (!storageKey) return result;
-    for (const column of columns) {
-      if (column.filter !== "choice") continue;
-      const values = new Set((data ?? []).map((item) => formatValue((item as Record<string, unknown>)[column.key])));
-      if (values.size > MAX_CHOICES) continue;
-      result[column.key] = [...values].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-    }
-    return result;
-  }, [data, columns, storageKey]);
-
-  const kindOf = (column: FilterColumn): FilterKind =>
-    column.filter === "choice" && !choices[column.key] ? "text" : (column.filter ?? "text");
-
-  const rows = useMemo(() => {
-    if (!data || !storageKey) return data;
-    const tests: [string, Test][] = [];
-    for (const column of columns) {
-      const typed = applied[column.key];
-      const test = typed ? createTest(kindOf(column), typed) : null;
-      if (test) tests.push([column.key, test]);
-    }
-    if (tests.length === 0) return data;
-    return data.filter((item) => tests.every(([key, test]) => test((item as Record<string, unknown>)[key])));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, columns, applied, choices, storageKey]);
-
-  if (!storageKey) return { rows, cells: null, summary: null };
-
-  function setFilter(key: string, value: string) {
-    setFilters((current) => {
-      const next = { ...current };
-      if (value === "") delete next[key];
-      else next[key] = value;
-      return next;
-    });
-  }
-
-  const cells = columns.map((column) => {
-    const kind = kindOf(column);
+// Cells for a second heading row, one per column.
+export function FilterCells({ columns, filters, choices, onChange }: FilterCellsProps) {
+  return columns.map((column) => {
     const value = filters[column.key] ?? "";
     const name = `Filter ${column.label}`;
 
-    if (kind === "choice") {
-      const values = choices[column.key];
-      // Keeps a chosen value visible while loading, or once no row has it.
-      const missing = value !== "" && value !== BLANK && !values.includes(value);
+    if (column.filter === "choice" && (choices === null || choices[column.key])) {
+      const values = choices?.[column.key] ?? [];
+      const chosen = value.slice(1);
       return (
         <th key={column.key}>
           <select
             className={`form-select form-select-sm column-filter ${value ? "column-filter-on" : ""}`}
             aria-label={name}
             value={value}
-            onChange={(e) => setFilter(column.key, e.target.value)}
+            onChange={(e) => onChange(column.key, e.target.value)}
           >
             <option value="">All</option>
-            {(values.includes("") || value === BLANK) && <option value={BLANK}>(Blank)</option>}
-            {missing && <option value={value}>{value}</option>}
-            {values
-              .filter((v) => v !== "")
-              .map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
+            {/* Keeps a chosen value visible while loading, or once no row has it. */}
+            {value !== "" && !values.includes(chosen) && <option value={value}>{chosen || "(Blank)"}</option>}
+            {values.map((v) => (
+              <option key={v} value={`=${v}`}>
+                {v || "(Blank)"}
+              </option>
+            ))}
           </select>
         </th>
       );
     }
 
-    const invalid = value !== "" && createTest(kind, value) === null;
+    const kind = column.filter === "number" || column.filter === "date" ? column.filter : "text";
+    const invalid = value.trim() !== "" && columnConditions(column, value) === null;
     return (
       <th key={column.key}>
         <input
@@ -228,29 +175,9 @@ export function useColumnFilters<T>(data: T[] | null, columns: FilterColumn[], f
           title={HELP[kind].title}
           autoComplete="off"
           value={value}
-          onChange={(e) => setFilter(column.key, e.target.value)}
+          onChange={(e) => onChange(column.key, e.target.value)}
         />
       </th>
     );
   });
-
-  const anyFilter = columns.some((column) => filters[column.key]);
-  const summary = (
-    <div className="column-filter-summary">
-      <span role="status">
-        {data == null
-          ? ""
-          : anyFilter
-            ? `${rows?.length ?? 0} of ${data.length} rows`
-            : `${data.length} ${data.length === 1 ? "row" : "rows"}`}
-      </span>
-      {anyFilter && (
-        <button type="button" className="btn btn-link btn-sm" onClick={() => setFilters({})}>
-          Clear filters
-        </button>
-      )}
-    </div>
-  );
-
-  return { rows, cells, summary };
 }

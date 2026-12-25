@@ -107,15 +107,18 @@ pub fn initialize() {
 
         // Real-time notification after action: on a data change, publish the
         // object so the SSE layer can push it to subscribed web clients (parity
-        // with the .NET NotificationRegistrar, which published on insert/update).
+        // with the .NET NotificationRegistrar). A delete returns no record, so it
+        // publishes the id alone.
         // `publish` returns immediately and does its HTTP fan-out on a background
         // thread, so it never blocks the hook chain or holds the registry lock.
         ProxyAction::add_after_action(Box::new(|domain_obj, method, ctx, result| {
-            if matches!(method, "insert" | "update" | "put") {
-                let id = ctx.transaction.get("id").as_i64().unwrap_or_default();
-                let json_data = result
-                    .map(|v| v.to_string())
-                    .unwrap_or_else(|| ctx.transaction.to_json());
+            if matches!(method, "insert" | "update" | "put" | "delete") {
+                let id = ctx.id();
+                let json_data = match result {
+                    _ if method == "delete" => serde_json::json!({ "id": id }).to_string(),
+                    Some(v) => v.to_string(),
+                    None => ctx.transaction.to_json(),
+                };
                 crate::notification::publish(domain_obj, id, json_data);
             }
             Ok(())

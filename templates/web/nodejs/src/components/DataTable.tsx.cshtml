@@ -4,13 +4,14 @@
 // computes the equivalent `columns` array at *generation* time (from the
 // same MetaObject.Attributes + FK-view data the C# ColumnInfo attributes
 // come from) and passes it in as a prop instead.
-import { formatValue, useColumnFilters, type FilterKind } from "./columnFilters";
+import { formatValue, type FilterKind } from "./columnFilters";
+import type { ListControls } from "./listPage";
 import "./DataTable.css";
 
 export interface DataTableColumn {
   key: string;
   label: string;
-  // Used only when filterKey is set; text when left out.
+  // Used only with listControls; text when left out.
   filter?: FilterKind;
 }
 
@@ -26,8 +27,8 @@ interface DataTableProps<T> {
   onEdit?: (item: T) => void;
   onDelete?: (item: T) => void;
   onAdd?: () => void;
-  // Set to show filters in the column headings; names where they are remembered.
-  filterKey?: string;
+  // From useListPage: column filters, rows per page and links between pages.
+  listControls?: ListControls;
 }
 
 export default function DataTable<T>({
@@ -38,14 +39,13 @@ export default function DataTable<T>({
   onEdit,
   onDelete,
   onAdd,
-  filterKey,
+  listControls,
 }: DataTableProps<T>) {
-  const { rows, cells, summary } = useColumnFilters(data, columns, filterKey);
   const colSpan = columns.length + (showActions ? 1 : 0);
 
   return (
     <>
-      {summary}
+      {listControls?.header}
       <div className="table-responsive">
         <table className="table table-striped table-bordered table-hover">
           <thead className="table-dark">
@@ -55,9 +55,9 @@ export default function DataTable<T>({
               ))}
               {showActions && <th>Actions</th>}
             </tr>
-            {cells && (
+            {listControls && (
               <tr className="column-filter-row">
-                {cells}
+                {listControls.filterCells}
                 {showActions && <th></th>}
               </tr>
             )}
@@ -72,17 +72,11 @@ export default function DataTable<T>({
             ) : data.length === 0 ? (
               <tr>
                 <td colSpan={colSpan} className="text-center text-muted">
-                  No data available
-                </td>
-              </tr>
-            ) : rows?.length === 0 ? (
-              <tr>
-                <td colSpan={colSpan} className="text-center text-muted">
-                  No rows match the filters
+                  {listControls?.filtered ? "No rows match the filters" : "No data available"}
                 </td>
               </tr>
             ) : (
-              rows?.map((item, index) => {
+              data.map((item, index) => {
                 const row = item as Record<string, unknown>;
                 return (
                   <tr key={String(row.id ?? index)}>
@@ -119,6 +113,7 @@ export default function DataTable<T>({
           </tbody>
         </table>
       </div>
+      {listControls?.footer}
 
       {showAddButton && onAdd && (
         <div className="mt-3">

@@ -33,6 +33,20 @@ namespace @(namespaceName).Controllers
         }
 
         /// <summary>
+        /// Retrieves one page of domain objects.
+        /// </summary>
+        /// <param name="limit">The most rows to return; left out or 0, all of them.</param>
+        /// <param name="offset">How many rows to skip.</param>
+        /// <param name="filter">A JSON array of conditions, each a <see cref="ListFilter"/>.</param>
+        /// <param name="choices">Columns, separated by commas, whose distinct values are wanted.</param>
+        /// <returns>The rows and the number of rows on all pages.</returns>
+        [HttpGet("page")]
+        public ListPage<@(domainObjView)> GetPage(int? limit = null, long? offset = null, string? filter = null, string? choices = null)
+        {
+            return @(domainObj)Logic.Create().select<@(domainObjView)>(ListRequest.Parse(limit, offset, filter, choices));
+        }
+
+        /// <summary>
         /// Retrieves a single domain object by id.
         /// </summary>
         /// <param name="id">The id of the domain object to retrieve.</param>

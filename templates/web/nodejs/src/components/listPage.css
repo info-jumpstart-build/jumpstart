@@ -1,0 +1,32 @@
+.list-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.25rem;
+  min-height: 2.5rem;
+  margin-bottom: 0.25rem;
+  color: #6c757d;
+  font-size: 0.875rem;
+}
+
+.list-size {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+
+.list-size .form-select {
+  width: auto;
+}
+
+.list-links {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.list-link-off {
+  color: #adb5bd;
+}

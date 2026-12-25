@@ -3,6 +3,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Configuration;
 using System.Data.Common;
 using System.Collections.Immutable;
@@ -666,6 +667,90 @@ namespace @Model.Name
             select(baseObjectCallback, sqlTemplate, filter, dataSourceName);
 
             return baseObjects;
+        }
+
+        // More values than this and a drop-down list is no use; the caller filters by typing.
+        private const int MaxChoices = 200;
+
+        /// <summary>
+        /// Runs a named query for one page of its rows. The query is wrapped, so any
+        /// SELECT works, including one edited in core.sql. Rows are ordered by id:
+        /// pages need an order that never changes, so the query's own is not used.
+        /// </summary>
+        public static ListPage<T> ExecuteQueryByName<T>(string queryName, ListRequest request, string connectionName = "default") where T : BaseObject, new()
+        {
+            request.Check();
+
+            BaseObject query = GetQueryByName(queryName, connectionName);
+            if (query == null)
+                throw new Exception($"Query '{queryName}' not found in core.sql table");
+
+            string dataSourceName = query["data_source_name"]?.ToString() ?? connectionName;
+            IDatabaseProvider provider = DatabaseProviderFactory.CreateProvider(dataSourceName);
+            // The line break ends any comment on the query's last line.
+            string source = $"FROM (\n{withoutOrder(query["sql_text"].ToString())}\n) q";
+            string rows = source + filterSql(request.filters, provider);
+
+            var page = new ListPage<T>();
+            string sql = $"SELECT q.* {rows} ORDER BY q.{provider.FormatColumnName("id")}";
+            if (request.limit > 0 || request.offset > 0)
+                sql += $" OFFSET {request.offset} ROWS";
+            if (request.limit > 0)
+                sql += $" FETCH NEXT {request.limit} ROWS ONLY";
+            page.rows = select<T>(sql, dataSourceName);
+
+            page.total = page.rows.Count;
+            if (request.limit > 0 || request.offset > 0)
+                select(rdr => page.total = Convert.ToInt64(rdr[0]), $"SELECT COUNT(*) {rows}", dataSourceName);
+
+            foreach (string column in request.choices)
+            {
+                var values = new List<string>();
+                string text = provider.FormatAsText("q." + provider.FormatColumnName(column));
+                select(rdr => values.Add(rdr[0]?.ToString() ?? ""),
+                    $"SELECT DISTINCT {text} AS v {source} ORDER BY v OFFSET 0 ROWS FETCH NEXT {MaxChoices + 1} ROWS ONLY", dataSourceName);
+                if (values.Count <= MaxChoices)
+                    page.choices[column] = values.Distinct().OrderBy(v => v, StringComparer.OrdinalIgnoreCase).ToList();
+            }
+
+            return page;
+        }
+
+        private static string filterSql(List<ListFilter> filters, IDatabaseProvider provider)
+        {
+            var conditions = new List<string>();
+            foreach (ListFilter f in filters)
+            {
+                string column = "q." + provider.FormatColumnName(f.column);
+                string text = provider.FormatAsText(column);
+                if (f.op == "contains")
+                {
+                    string pattern = "%" + Regex.Replace(f.value, @@"[!%_\[]", "!$0") + "%";
+                    conditions.Add($"LOWER({text}) LIKE LOWER({provider.FormatValue(pattern)}) ESCAPE '!'");
+                }
+                else if (f.op == "is")
+                    conditions.Add(f.value == ""
+                        ? $"({column} IS NULL OR {text} = '')"
+                        : $"{text} = {provider.FormatValue(f.value)}");
+                else
+                    conditions.Add($"{column} {ListRequest.Comparisons[f.op]} " +
+                        (ListRequest.IsNumber(f.value) ? f.value : provider.FormatValue(f.value)));
+            }
+            return conditions.Count == 0 ? "" : "\nWHERE " + string.Join("\n  AND ", conditions);
+        }
+
+        // SQL Server does not allow ORDER BY inside a wrapped query. One that decides
+        // which rows are returned (with TOP, LIMIT, OFFSET or FETCH) has to stay.
+        private static string withoutOrder(string sql)
+        {
+            sql = sql.TrimEnd(' ', '\t', '\r', '\n', ';');
+            var order = Regex.Match(sql, @@"\sORDER\s+BY\s[^()']*\z",
+                RegexOptions.IgnoreCase);
+            bool limits = Regex.IsMatch(sql, @@"\A\s*SELECT\s+TOP\b",
+                    RegexOptions.IgnoreCase)
+                || Regex.IsMatch(order.Value, @@"\s(LIMIT|OFFSET|FETCH)\s",
+                    RegexOptions.IgnoreCase);
+            return order.Success && !limits ? sql.Substring(0, order.Index) : sql;
         }
 
         public static void ClearQueryCache()

@@ -27,6 +27,7 @@ rust server templates-persist,model,shared/rust/persist/lib.rs.cshtml,./gen/shar
 rust server templates-persist,model,shared/rust/persist/db_connection.core.rs.cshtml,./gen/shared/persist,TRUE
 rust server templates-persist,model,shared/rust/persist/i_db_persist.core.rs.cshtml,./gen/shared/persist,TRUE
 rust server templates-persist,model,shared/rust/persist/db_persist.core.rs.cshtml,./gen/shared/persist,TRUE
+rust server templates-persist,model,shared/rust/persist/list_request.core.rs.cshtml,./gen/shared/persist,TRUE
 rust server templates-persist,model,shared/rust/persist/db_persist_audit.core.rs.cshtml,./gen/shared/persist,TRUE
 rust server templates-persist,model,shared/rust/persist/db_persist_basic.core.rs.cshtml,./gen/shared/persist,TRUE
 rust server templates-persist,model,shared/rust/persist/db_persist_import.core.rs.cshtml,./gen/shared/persist,TRUE
